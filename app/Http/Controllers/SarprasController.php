@@ -6,21 +6,18 @@ use App\Models\KategoriSarpras;
 use App\Models\Barang;
 use App\Models\Ruang;
 use App\Models\Maintenance;
-use App\Models\Sarana;
 use App\Services\ContentSanitizer;
+use App\Services\Sarpras\SarprasBarcodeService;
+use App\Services\Sarpras\SarprasReportService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Milon\Barcode\Facades\DNS1DFacade;
-use Milon\Barcode\Facades\DNS2DFacade;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Imports\BarangImport;
 use App\Exports\BarangExport;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Carbon\Carbon;
 
 class SarprasController extends Controller
 {
@@ -29,58 +26,18 @@ class SarprasController extends Controller
      */
     public function index()
     {
+        $reportService = app(SarprasReportService::class);
+
         // Performance: cache dashboard stats for 5 minutes to avoid repeated heavy queries
-        $stats = cache()->remember('sarpras_dashboard_stats', 300, function () {
-            $stats = [
-                'total_kategori' => KategoriSarpras::count(),
-                'total_barang' => Barang::count(),
-                'total_ruang' => Ruang::count(),
-                'total_maintenance' => Maintenance::count(),
-                'total_sarana' => Sarana::count(),
-                'barang_baik' => Barang::where('kondisi', 'baik')->count(),
-                'barang_rusak' => Barang::where('kondisi', 'rusak')->count(),
-                'ruang_aktif' => Ruang::where('status', 'aktif')->count(),
-                'maintenance_selesai' => Maintenance::where('status', 'selesai')->count(),
-                // Performance: use database query instead of loading all sarana into memory
-                'total_sarana_nilai' => \DB::table('sarana_barang')
-                    ->join('barang', 'barang.id', '=', 'sarana_barang.barang_id')
-                    ->selectRaw('COALESCE(SUM(barang.harga_beli * sarana_barang.jumlah), 0) as total')
-                    ->value('total'),
-            ];
-
-            // Get barang rusak yang perlu maintenance (belum ada maintenance aktif)
-            $stats['barang_rusak_perlu_maintenance'] = Barang::where('kondisi', 'rusak')
-                ->whereDoesntHave('maintenance', function ($query) {
-                    $query->whereIn('status', ['pending', 'dalam_proses']);
-                })
-                ->count();
-
-            // Get sarana yang perlu update (lebih dari 6 bulan tidak diupdate atau ada barang rusak)
-            $stats['sarana_perlu_update'] = Sarana::where(function ($query) {
-                $query->where('updated_at', '<', Carbon::now()->subMonths(6))
-                    ->orWhereHas('barang', function ($q) {
-                        $q->where('sarana_barang.kondisi', 'rusak');
-                    });
-            })->count();
-
-            // Get barang rusak di sarana yang perlu perhatian
-            $stats['barang_rusak_di_sarana'] = \DB::table('sarana_barang')
-                ->where('kondisi', 'rusak')
-                ->count();
-
-            return $stats;
+        // (cache key & TTL tidak berubah)
+        $stats = cache()->remember('sarpras_dashboard_stats', 300, function () use ($reportService) {
+            return $reportService->dashboardStats();
         });
 
         // Recent data doesn't need heavy caching (small result set, limit 5)
-        $recent_maintenance = Maintenance::with(['user', 'barang', 'ruang'])
-            ->latest()
-            ->limit(5)
-            ->get();
+        $recent_maintenance = $reportService->recentMaintenance();
 
-        $recent_sarana = Sarana::with(['ruang', 'barang.kategori'])
-            ->latest()
-            ->limit(5)
-            ->get();
+        $recent_sarana = $reportService->recentSarana();
 
         return view('sarpras.dashboard', compact('stats', 'recent_maintenance', 'recent_sarana'));
     }
@@ -817,51 +774,12 @@ class SarprasController extends Controller
      */
     public function reports()
     {
-        $stats = [
-            'total_barang' => Barang::count(),
-            'barang_baik' => Barang::where('kondisi', 'baik')->count(),
-            'barang_rusak' => Barang::where('kondisi', 'rusak')->count(),
-            'barang_hilang' => Barang::where('kondisi', 'hilang')->count(),
-            'total_ruang' => Ruang::count(),
-            'ruang_aktif' => Ruang::where('status', 'aktif')->count(),
-            'ruang_rusak' => Ruang::where('kondisi', 'rusak')->count(),
-            'maintenance_selesai' => Maintenance::where('status', 'selesai')->count(),
-            'maintenance_berjalan' => Maintenance::where('status', 'sedang_dikerjakan')->count(),
-        ];
+        $data = app(SarprasReportService::class)->reportsData();
 
-        $kategori_stats = KategoriSarpras::withCount('barang')
-            ->orderBy('barang_count', 'desc')
-            ->get();
-
-        $maintenance_by_month = Maintenance::selectRaw('MONTH(tanggal_maintenance) as month, COUNT(*) as count')
-            ->whereYear('tanggal_maintenance', now()->year)
-            ->groupBy('month')
-            ->orderBy('month')
-            ->get();
-
-        // Analytics data for the view
-        $analytics = [
-            'total_categories' => KategoriSarpras::count(),
-            'total_items' => Barang::count(),
-            'total_rooms' => Ruang::count(),
-            'total_value' => Barang::sum('harga_beli') ?? 0,
-            'items_by_category' => $kategori_stats,
-            'maintenance_pending' => Maintenance::where('status', 'dijadwalkan')->count(),
-            'maintenance_in_progress' => Maintenance::where('status', 'sedang_dikerjakan')->count(),
-            'maintenance_completed' => Maintenance::where('status', 'selesai')->count(),
-            'maintenance_cancelled' => Maintenance::where('status', 'dibatalkan')->count(),
-            'items_good' => Barang::where('kondisi', 'baik')->count(),
-            'items_good_percentage' => Barang::count() > 0 ? round((Barang::where('kondisi', 'baik')->count() / Barang::count()) * 100, 1) : 0,
-            'items_repair' => Barang::where('kondisi', 'rusak')->count(),
-            'items_repair_percentage' => Barang::count() > 0 ? round((Barang::where('kondisi', 'rusak')->count() / Barang::count()) * 100, 1) : 0,
-            'items_damaged' => Barang::where('kondisi', 'hilang')->count(),
-            'items_damaged_percentage' => Barang::count() > 0 ? round((Barang::where('kondisi', 'hilang')->count() / Barang::count()) * 100, 1) : 0,
-            'maintenance_cost_month' => Maintenance::whereMonth('tanggal_maintenance', now()->month)->sum('biaya') ?? 0,
-            'maintenance_cost_year' => Maintenance::whereYear('tanggal_maintenance', now()->year)->sum('biaya') ?? 0,
-            'maintenance_cost_total' => Maintenance::sum('biaya') ?? 0,
-            'maintenance_cost_average' => Maintenance::count() > 0 ? round(Maintenance::avg('biaya'), 0) : 0,
-            'recent_activities' => Maintenance::with(['user', 'barang', 'ruang'])->latest()->limit(10)->get(),
-        ];
+        $stats = $data['stats'];
+        $kategori_stats = $data['kategori_stats'];
+        $maintenance_by_month = $data['maintenance_by_month'];
+        $analytics = $data['analytics'];
 
         return view('sarpras.reports', compact('stats', 'kategori_stats', 'maintenance_by_month', 'analytics'));
     }
@@ -874,9 +792,7 @@ class SarprasController extends Controller
     public function generateBarcode($code)
     {
         try {
-            // getBarcodePNG returns base64 encoded string, we need to decode it
-            $barcodeBase64 = DNS1DFacade::getBarcodePNG($code, 'C39+', 3, 33);
-            $barcodeBinary = base64_decode($barcodeBase64);
+            $barcodeBinary = app(SarprasBarcodeService::class)->generateBarcodePng($code);
 
             return response($barcodeBinary)
                 ->header('Content-Type', 'image/png')
@@ -895,9 +811,7 @@ class SarprasController extends Controller
     public function generateQRCode($code)
     {
         try {
-            // getBarcodePNG returns base64 encoded string, we need to decode it
-            $qrCodeBase64 = DNS2DFacade::getBarcodePNG($code, 'QRCODE', 10, 10);
-            $qrCodeBinary = base64_decode($qrCodeBase64);
+            $qrCodeBinary = app(SarprasBarcodeService::class)->generateQrCodePng($code);
 
             return response($qrCodeBinary)
                 ->header('Content-Type', 'image/png')
@@ -927,11 +841,7 @@ class SarprasController extends Controller
             'code' => 'required|string',
         ]);
 
-        $barang = Barang::where('barcode', $request->code)
-            ->orWhere('qr_code', $request->code)
-            ->orWhere('kode_barang', $request->code)
-            ->with(['kategori', 'ruang'])
-            ->first();
+        $barang = app(SarprasBarcodeService::class)->resolveByCode($request->code);
 
         if (!$barang) {
             return response()->json([
@@ -992,9 +902,7 @@ class SarprasController extends Controller
             'barang_ids.*' => 'exists:barang,id',
         ]);
 
-        $barangs = Barang::whereIn('id', $request->barang_ids)
-            ->with(['kategori', 'ruang'])
-            ->get();
+        $barangs = app(SarprasBarcodeService::class)->findForBulkPrint($request->barang_ids);
 
         return view('sarpras.bulk-print-barcode', compact('barangs'));
     }
@@ -1317,8 +1225,8 @@ class SarprasController extends Controller
             $barangNode->addChild('id', $barang->id);
             $barangNode->addChild('kode_barang', htmlspecialchars($barang->kode_barang));
             $barangNode->addChild('nama_barang', htmlspecialchars($barang->nama_barang));
-            $barangNode->addChild('kategori', htmlspecialchars($barang->kategori->nama ?? ''));
-            $barangNode->addChild('ruang', htmlspecialchars($barang->ruang->nama ?? ''));
+            $barangNode->addChild('kategori', htmlspecialchars($barang->kategori?->nama_kategori ?? ''));
+            $barangNode->addChild('ruang', htmlspecialchars($barang->ruang?->nama_ruang ?? ''));
             $barangNode->addChild('jumlah', $barang->jumlah);
             $barangNode->addChild('kondisi', $barang->kondisi);
             $barangNode->addChild('status', $barang->status);

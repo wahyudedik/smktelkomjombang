@@ -25,7 +25,6 @@ class UserManagementTest extends TestCase
 
         $superadminRole = $this->getOrCreateRole('superadmin');
         $this->superadmin->syncRoles([$superadminRole]);
-        $this->superadmin->updateQuietly(['user_type' => 'superadmin']);
     }
 
     /** @test */
@@ -62,7 +61,6 @@ class UserManagementTest extends TestCase
 
         $user = User::where('email', 'test@example.com')->first();
         $this->assertTrue($user->hasRole('admin'));
-        $this->assertEquals('admin', $user->user_type);
     }
 
     /** @test */
@@ -130,7 +128,7 @@ class UserManagementTest extends TestCase
     }
 
     /** @test */
-    public function user_type_is_synced_with_role_after_creation()
+    public function role_is_assigned_after_user_creation()
     {
         $role = $this->getOrCreateRole('osis');
 
@@ -149,21 +147,18 @@ class UserManagementTest extends TestCase
 
         $user = User::where('email', 'osis@example.com')->first();
         $this->assertNotNull($user, 'User should be created');
-        $this->assertEquals('osis', $user->user_type);
         $this->assertTrue($user->hasRole('osis'));
     }
 
     /** @test */
-    public function user_type_is_synced_when_role_is_updated()
+    public function role_is_updated_when_user_roles_are_updated()
     {
         $user = User::factory()->create();
         $oldRole = $this->getOrCreateRole('admin');
         $newRole = $this->getOrCreateRole('guru');
 
         $user->syncRoles([$oldRole]);
-        $user->updateQuietly(['user_type' => 'admin']);
-
-        $this->assertEquals('admin', $user->user_type);
+        $this->assertTrue($user->hasRole('admin'));
 
         $updateData = [
             'name' => $user->name,
@@ -175,8 +170,8 @@ class UserManagementTest extends TestCase
             ->put(route('admin.superadmin.users.update', $user), $updateData);
 
         $user->refresh();
-        $this->assertEquals('guru', $user->user_type);
         $this->assertTrue($user->hasRole('guru'));
+        $this->assertFalse($user->hasRole('admin'));
     }
 
     /** @test */

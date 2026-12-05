@@ -44,12 +44,14 @@ LandingController
 ```
 
 **Pola Penting**:
+
 - **Convention-based view**: Nama view = nama theme (`telkom.blade.php`, `maudu.blade.php`)
 - **Cache per theme**: Setiap query menggunakan cache key `landing_{theme}_*` dengan TTL 86400 detik
 - **Theme-aware defaults**: Setiap setting menggunakan 3-tier fallback: `theme_config()` → config file → hardcoded default
 - **View::share()**: `themeConfig`, `currentTheme`, `siteSettings` di-share ke semua Blade views
 
 **Dependencies**:
+
 - [`InstagramService`](app/Services/InstagramService.php) untuk gallery posts
 - [`StaticPageGenerator`](app/Services/StaticPageGenerator.php) untuk generate halaman statis
 - 6 Model: `Siswa`, `Kelulusan`, `Testimonial`, `Page`, `Partner`, `Events`
@@ -64,6 +66,7 @@ LandingController
 | Public | `publicIndex`, `publicShow` | Theme-aware views via `theme_view()` |
 
 **Pola Penting**:
+
 - **Content Sanitization**: `ContentSanitizer->sanitize()` pada store/update untuk mencegah XSS
 - **Category constraint**: `self::CATEGORY = 'berita'` — semua query di-filter berdasarkan category
 - **Cache invalidation**: `clearBlogsCache()` dipanggil setelah create/update/delete
@@ -75,7 +78,7 @@ LandingController
 **CMS terlengkap** — 527 baris, mendukung:
 
 | Fitur | Detail |
-|-------|--------|
+| ------- | -------- |
 | CRUD Pages | Admin listing, create, store, update, delete |
 | Page Versioning | `PageVersion::createFromPage()` — setiap edit membuat versi baru |
 | Menu System | `is_menu`, `menu_title`, `menu_position`, `parent_id`, `menu_icon`, `menu_url` |
@@ -85,6 +88,7 @@ LandingController
 | DB Transaction | `DB::transaction()` untuk create page + versi awal |
 
 **Pola Penting**:
+
 - **Content Sanitization**: `ContentSanitizer->sanitize()` pada store/update
 - **Cache management**: `cache()->forget('header_menus')` dan `cache()->forget('footer_menus')` setelah perubahan menu
 - **Menu URL validation**: Filter manual — hanya terima full URL atau path `/`, bukan slug
@@ -95,12 +99,13 @@ LandingController
 **Public submission + Admin moderation**:
 
 | Flow | Detail |
-|------|--------|
+| ------ | -------- |
 | Public `create` → `store` | Form publik tanpa login, IP + user agent dicapture |
 | Admin `index` → `show` | Filter by status (approved/pending/featured), position, search |
 | Admin moderation | `approve()`, `reject()`, `toggleFeatured()`, `destroy()` |
 
 **Pola Penting**:
+
 - **Content Sanitization**: `ContentSanitizer->sanitizeSimple()` — tanpa iframe (konten sederhana)
 - **Manual Validator**: Menggunakan `Validator::make()` bukan `$request->validate()` untuk kontrol lebih
 - **JSON support**: `show()` mendukung AJAX/JSON response
@@ -148,11 +153,13 @@ LandingController
 ### 2.2 Controllers
 
 #### [`AttendanceController`](app/Http/Controllers/AttendanceController.php)
+
 - **Extends `BaseController`** (bukan `Controller`) — menggunakan `AttendanceAuthorization` trait
 - Methods: `index()`, `logs()`, `devices()`, `updateDevice()`, `destroyDevice()`, `mapping()`, `storeMapping()`
 - **Authorization**: `$this->requireAdminOrPermission('attendance.view')` — role-based + permission-based
 
 #### [`AttendanceExcuseController`](app/Http/Controllers/AttendanceExcuseController.php)
+
 - CRUD Izin/Sakit/Cuti/Dinas/Alpha
 - **Duplicate check**: Cek izin ganda per identity per tanggal
 - **File attachment**: Upload bukti (JPG/PNG/PDF, max 5MB)
@@ -160,10 +167,12 @@ LandingController
 - **Audit logging**: `AuditLog::createLog()` pada approve/reject
 
 #### [`AttendanceReportController`](app/Http/Controllers/AttendanceReportController.php)
+
 - Report harian, mingguan, bulanan, keterlambatan, detail per user
 - Export via [`AttendanceExportService`](app/Services/AttendanceExportService.php)
 
 #### [`ZKTecoIClockController`](app/Http/Controllers/ZKTecoIClockController.php)
+
 - **Device-facing API** — tidak butuh auth, menggunakan secret token
 - `cdata()` — POST attendance data dari device
 - `getrequest()` — GET pending commands untuk device
@@ -173,7 +182,9 @@ LandingController
 ### 2.3 ZKTeco Services
 
 #### [`IClockPayloadParser`](app/Services/ZKTeco/IClockPayloadParser.php)
+
 Multi-format parser yang mendukung:
+
 1. **ZKTeco standard**: `PIN=xxx\tDateTime=YYYY-MM-DD HH:MM:SS\tVerified=xx\tStatus=xx`
 2. **Tab-separated**: `PIN\tDateTime\tInOutMode\tVerifyMode`
 3. **Comma-separated**: `PIN,DateTime,VerifyMode,InOutMode`
@@ -184,6 +195,7 @@ Multi-format parser yang mendukung:
 **DateTime parsing**: Mendukung format `YYYY-MM-DD`, `YYYY/MM/DD`, `DD-MM-YYYY`, `DD/MM/YYYY`, `MM/DD/YYYY` dengan fallback ke `Carbon::parse()`
 
 #### [`IClockIngestService`](app/Services/ZKTeco/IClockIngestService.php)
+
 - **Identity filtering**: Hanya terima log dari PIN yang terdaftar di `attendance_identities` (jika `require_user_identity = true`)
 - **Verification filtering**: Opsional — hanya terima user terverifikasi
 - **Idempotent**: Menggunakan `firstOrCreate` untuk mencegah duplikat
@@ -191,17 +203,20 @@ Multi-format parser yang mendukung:
 - **Device auto-registration**: Device baru otomatis terdaftar saat pertama push log
 
 #### [`UserSyncService`](app/Services/ZKTeco/UserSyncService.php)
+
 - **Command queue pattern**: Enqueue ADD/UPDATE/DELETE ke database, device pull saat poll
 - Commands: `DATA APPEND USERINFO`, `DATA UPDATE USERINFO`, `DATA DELETE USERINFO`
 - **Bulk sync**: `syncAllUsers()` — sync semua identity ke semua device aktif
 - **Status tracking**: `getSyncStatus()` — status command per PIN
 
 #### [`IClockCommandQueue`](app/Services/ZKTeco/IClockCommandQueue.php)
+
 - **Pull-based**: Device poll `/iclock/getrequest` untuk mendapat pending commands
 - **State machine**: `pending` → `sent` → `done`/`failed`
 - **Result recording**: `recordResult()` — device laporkan hasil eksekusi command
 
 #### [`BiometricEnrollmentService`](app/Services/ZKTeco/BiometricEnrollmentService.php)
+
 - **Direct socket connection** ke device (port 4370 default)
 - **Queue-based enrollment**: Fingerprint, Face, RFID via command queue
 - **Multi-device**: Command di-queue ke semua device aktif
@@ -210,7 +225,7 @@ Multi-format parser yang mendukung:
 ### 2.4 Configuration — [`config/attendance.php`](config/attendance.php)
 
 | Section | Key Settings |
-|---------|-------------|
+| --------- | ------------- |
 | iClock Integration | `iclock_secret`, `require_user_identity`, `require_user_verified` |
 | Sync Settings | `sync_enabled`, `sync_interval` (5 min), `sync_batch_size` (100) |
 | Work Hours | `start` (07:00), `end` (15:00), `late_threshold` (07:30) |
@@ -239,6 +254,7 @@ protected function requireAdminOrPermission(string $permission): void
 ### 2.6 Observer — [`AttendanceIdentityObserver`](app/Observers/AttendanceIdentityObserver.php)
 
 **Auto-sync ke device** saat identity di-update/dihapus:
+
 - `updated()`: Jika `is_active` berubah ke false atau `user_id` jadi null → enqueue delete user
 - `deleted()`: Enqueue delete user ke semua device aktif
 
@@ -269,6 +285,7 @@ protected function requireAdminOrPermission(string $permission): void
 ### 3.2 Models
 
 #### [`Calon`](app/Models/Calon.php)
+
 - Fields: `nama_ketua`, `foto_ketua`, `nama_wakil`, `foto_wakil`, `jenis_kelamin`, `visi_misi`, `jenis_pencalonan`, `is_active`
 - **Scopes**: `scopeActive()`, `scopeOrdered()`, `scopeByGender()`
 - **Accessors**: `ketua_photo_url`, `wakil_photo_url`, `total_votes`
@@ -277,11 +294,13 @@ protected function requireAdminOrPermission(string $permission): void
 - **Uses**: `Auditable` trait untuk audit logging
 
 #### [`Voting`](app/Models/Voting.php)
+
 - Fields: `calon_id`, `pemilih_id`, `siswa_id`, `election_id`, `waktu_voting`, `ip_address`, `user_agent`, `is_valid`
 - **Scopes**: `scopeValid()`, `scopeInvalid()`, `scopeDateRange()`, `scopeForCalon()`, `scopeForPemilih()`
 - **Relations**: `calon()`, `pemilih()`, `siswa()`, `election()`
 
 #### [`Pemilih`](app/Models/Pemilih.php)
+
 - **Scopes**: `scopeActive()`, `scopeSudahMemilih()`, `scopeBelumMemilih()`, `scopeKelas()`
 
 ### 3.3 Voting Flow
@@ -298,6 +317,7 @@ protected function requireAdminOrPermission(string $permission): void
 ```
 
 ### 3.4 Anti-Fraud Measures
+
 - **Double vote prevention**: `siswa->hasVotedOsis()` check + DB constraint
 - **IP tracking**: `ip_address` dan `user_agent` disimpan di Voting record
 - **Gender filtering**: Siswa hanya bisa pilih calon dengan jenis kelamin sama
@@ -305,6 +325,7 @@ protected function requireAdminOrPermission(string $permission): void
 - **Rate limiting**: `throttle:voting` (5 votes/menit)
 
 ### 3.5 Import/Export Pattern
+
 - **Maatwebsite Excel**: `CalonImport`, `CalonExport`, `PemilihImport`, `PemilihExport`
 - **Template download**: `downloadCalonTemplate()` — generate Excel template dengan sample data
 - **PDF export**: `Barryvdh\DomPDF` untuk cetak hasil voting
@@ -319,7 +340,7 @@ protected function requireAdminOrPermission(string $permission): void
 **Monolithic controller** yang mengelola semua aspek Sarpras:
 
 | Sub-Module | Methods | Models |
-|------------|---------|--------|
+| ------------ | --------- | -------- |
 | Dashboard | `index()` | Aggregated stats dengan cache 5 menit |
 | Kategori | `kategoriIndex`, `createKategori`, `storeKategori`, `editKategori`, `updateKategori`, `destroyKategori` | `KategoriSarpras` |
 | Barang | `barangIndex`, `createBarang`, `storeBarang`, `editBarang`, `updateBarang`, `destroyBarang` | `Barang` |
@@ -331,6 +352,7 @@ protected function requireAdminOrPermission(string $permission): void
 | Report | Report views | `Pdf::loadView()` |
 
 **Pola Penting**:
+
 - **Content Sanitization**: `sanitizeText()` untuk nama, `sanitizeSimple()` untuk deskripsi
 - **Cache management**: `cache()->forget('sarpras_dashboard_stats')` setiap perubahan
 - **Barcode generation**: DNS1D (linear) dan DNS2D (QR code) via Milon Barcode package
@@ -343,6 +365,7 @@ protected function requireAdminOrPermission(string $permission): void
 ### 5.1 [`LetterInController`](app/Http/Controllers/LetterInController.php) — 91 baris
 
 **Sederhana dan clean**:
+
 - **Middleware-based auth**: `$this->middleware('permission:surat.in.view')` di constructor
 - **Activity logging**: `LetterActivityLog::create()` pada setiap aksi
 - **Content Sanitization**: `sanitizeText()` untuk subject, `sanitizeSimple()` untuk description
@@ -351,6 +374,7 @@ protected function requireAdminOrPermission(string $permission): void
 ### 5.2 [`LetterOutController`](app/Http/Controllers/LetterOutController.php)
 
 **Lebih kompleks** dengan fitur:
+
 - CRUD surat keluar
 - **Print view**: Format cetak surat resmi
 - **Upload processed**: Upload surat yang sudah diproses/ditandatangani
@@ -378,7 +402,7 @@ Route::prefix('admin/surat')->name('admin.letters.')->middleware(['auth', 'verif
 **Full Instagram Graph API integration**:
 
 | Method | Fungsi |
-|--------|--------|
+| -------- | -------- |
 | `fetchPosts()` | Fetch dari Instagram Platform API v20.0 |
 | `getCachedPosts()` | Cached 1 jam via `Cache::remember()` |
 | `refreshPosts()` | Clear cache + fetch ulang |
@@ -396,7 +420,7 @@ Route::prefix('admin/surat')->name('admin.letters.')->middleware(['auth', 'verif
 ### 6.2 [`InstagramController`](app/Http/Controllers/InstagramController.php)
 
 | Method | Route | Keterangan |
-|--------|-------|------------|
+| -------- | ------- | ------------ |
 | `index()` | `GET /kegiatan` | Public gallery page |
 | `refresh()` | `GET /kegiatan/refresh` | Force refresh posts |
 | `getPosts()` | `GET /kegiatan/posts` | JSON API |
@@ -426,7 +450,7 @@ Route::prefix('admin/surat')->name('admin.letters.')->middleware(['auth', 'verif
 **3 Level Sanitasi**:
 
 | Method | Use Case | Iframe | Contoh |
-|--------|----------|--------|--------|
+| -------- | ---------- | -------- | -------- |
 | `sanitize()` | Rich content (CMS pages, berita) | ✅ Allowed (sandboxed) | Page content, berita content |
 | `sanitizeSimple()` | Simple content (testimonials, comments) | ❌ Stripped | Testimonial text, deskripsi |
 | `sanitizeText()` | Plain text (names, titles) | ❌ All tags stripped | Kategori name, letter subject |
@@ -434,7 +458,7 @@ Route::prefix('admin/surat')->name('admin.letters.')->middleware(['auth', 'verif
 **Usage Across Controllers**:
 
 | Controller | Field | Method |
-|------------|-------|--------|
+| ------------ | ------- | -------- |
 | `BeritaController` | `content` | `sanitize()` |
 | `PageController` | `content` | `sanitize()` |
 | `TestimonialController` | `testimonial` | `sanitizeSimple()` |
@@ -443,6 +467,7 @@ Route::prefix('admin/surat')->name('admin.letters.')->middleware(['auth', 'verif
 | `SettingsController` | Multiple HTML fields | `sanitize()` |
 
 **Tag Whitelist** (ALLOWED_TAGS):
+
 - Text: `p`, `br`, `hr`, `h1`-`h6`, `strong`, `b`, `em`, `i`, `u`, `s`, `del`, `ins`, `mark`, `small`, `sub`, `sup`, `blockquote`, `cite`, `q`
 - Lists: `ul`, `ol`, `li`, `dl`, `dt`, `dd`
 - Links/Media: `a`, `img`, `figure`, `figcaption`
@@ -487,6 +512,7 @@ protected $policies = [
 ```
 
 **Gate definitions**:
+
 - `accessAdminPanel` → superadmin only
 - `manageRolesAndPermissions` → superadmin only
 - `viewAnalytics` → superadmin OR `system.analytics` permission
@@ -495,7 +521,7 @@ protected $policies = [
 **3 Layer Authorization**:
 
 | Layer | Mechanism | Example |
-|-------|-----------|---------|
+| ------- | ----------- | --------- |
 | Route middleware | `role:superadmin`, `permission:osis.view` | Route-level protection |
 | Controller trait | `requireAdminOrPermission()` | AttendanceAuthorization trait |
 | Policy methods | `$user->can('osis.view')` | Model-level authorization |
@@ -516,34 +542,40 @@ public function viewAny(User $user): bool
 ### 7.4 Job Queue Pattern
 
 #### [`BulkEmailJob`](app/Jobs/BulkEmailJob.php)
+
 - **ShouldQueue** dengan retry 3x, backoff 120s
 - **Batch processing**: Chunk users per 50 untuk hindari memory issues
 - **Preference check**: Cek `notification_preferences` per user sebelum kirim
 - **Mailable**: `NotificationMail` dengan template
 
 #### [`ProcessExcelImportJob`](app/Jobs/ProcessExcelImportJob.php)
+
 - **ShouldQueue** dengan retry 3x, backoff 30s
 - **Queue**: `imports` queue
 - **AsyncJob tracking**: `AsyncJob::markRunning()` → `markCompleted()`/`markFailed()`
 - **Module resolution**: `match` expression untuk resolve Import class per module
 
 #### [`GenerateExcelExportJob`](app/Jobs/GenerateExcelExportJob.php)
+
 - **ShouldQueue** dengan retry 3x, backoff 30s
 - **Queue**: `exports` queue
 - **Filter support**: `filters` array untuk scope export data
 - **File storage**: Export disimpan ke `exports/` directory, URL di-generate via route
 
 #### [`SendNotificationJob`](app/Jobs/SendNotificationJob.php)
+
 - Push notification delivery
 
 ### 7.5 Observer Pattern
 
 #### [`AttendanceIdentityObserver`](app/Observers/AttendanceIdentityObserver.php)
+
 - **Active observer** — auto-sync identity changes ke ZKTeco devices
 - Triggered on `updated` dan `deleted` events
 - Enqueues delete command via `IClockCommandQueue`
 
 #### [`UserObserver`](app/Observers/UserObserver.php)
+
 - **Empty** — role management delegated ke Spatie Permission package
 - Historical artifact, observer methods removed
 
@@ -566,7 +598,7 @@ static::deleted(fn($model) => $model->auditLog('delete', ...));
 **Maatwebsite Excel** digunakan secara konsisten:
 
 | Module | Import Class | Export Class |
-|--------|-------------|-------------|
+| -------- | ------------- | ------------- |
 | Users | `UserImport` | `UserExport` |
 | Siswa | `SiswaImport` | `SiswaExport` |
 | Guru | `GuruImport` | `GuruExport` |
@@ -576,6 +608,7 @@ static::deleted(fn($model) => $model->auditLog('delete', ...));
 | Kelulusan | `KelulusanImport` | `KelulusanExport` |
 
 **Sync vs Async**:
+
 - **Sync**: Direct `Excel::import()` / `Excel::download()` di controller
 - **Async**: Via Jobs (`ProcessExcelImportJob`, `GenerateExcelExportJob`) dengan `AsyncJob` tracking
 
@@ -606,7 +639,7 @@ cache()->forget('osis_dashboard_stats');
 **42+ routes dilindungi** throttle middleware:
 
 | Rate | Routes |
-|------|--------|
+| ------ | -------- |
 | `5,1` | Login, user invite, testimonial, Instagram test-connection |
 | `10,1` | Import/export, excuses store, bulk ops |
 | `20,1` | Excuses approve/reject |
@@ -625,7 +658,7 @@ cache()->forget('osis_dashboard_stats');
 ### 8.1 Test Files
 
 | File | Coverage | Key Assertions |
-|------|----------|----------------|
+| ------ | ---------- | ---------------- |
 | `OSISVotingFlowTest.php` | Full voting flow | Create calon, create pemilih, vote, double vote prevention, results |
 | `AttendanceIClockIngestTest.php` | ZKTeco integration | Device registration, log ingestion, identity filtering, command queue |
 | `LandingControllerComprehensiveTest.php` | Landing page | Theme rendering, data population, caching |
@@ -647,7 +680,7 @@ cache()->forget('osis_dashboard_stats');
 ### 8.2 Auth Tests
 
 | File | Coverage |
-|------|----------|
+| ------ | ---------- |
 | `AuthenticationTest.php` | Login, logout |
 | `RegistrationTest.php` | User registration |
 | `PasswordResetTest.php` | Password reset flow |
@@ -799,7 +832,7 @@ sequenceDiagram
 
 ### Kekuatan Arsitektur
 
-1. **Theme system yang mature** — Generic, zero-hardcoded, convention-based views, 4-tier image resolution
+1. **Theme system yang mature** — Generic, zero-hardcoded, convention-based views, 3-tier image resolution (revisi 2026-12-05; tier global `site_setting_*` dihapus)
 2. **ZKTeco integration yang lengkap** — Full bidirectional communication, command queue, multi-format parsing, biometric enrollment
 3. **Security layers berlapis** — ContentSanitizer, CSP headers, rate limiting, RBAC + permissions, audit logging
 4. **Async processing** — Jobs untuk email, import/export dengan progress tracking

@@ -11,6 +11,9 @@ return [
     // Secret token untuk autentikasi push log dari iClock device
     'iclock_secret' => env('ATTENDANCE_ICLOCK_SECRET', ''),
 
+    // Izinkan push log TANPA token hanya bila diaktifkan eksplisit (default aman: false / fail-closed)
+    'iclock_allow_no_token' => env('ATTENDANCE_ICLOCK_ALLOW_NO_TOKEN', false),
+
     // Wajibkan user identity saat push log (USERID harus terdaftar)
     'require_user_identity' => env('ATTENDANCE_REQUIRE_USER_IDENTITY', true),
 
@@ -155,7 +158,9 @@ return [
     */
 
     // Aktifkan auto-cleanup log lama
-    'cleanup_enabled' => env('ATTENDANCE_CLEANUP_ENABLED', true),
+    // Default false (fail-safe): cleanup MENGHAPUS data lama, jadi tidak boleh aktif tanpa keputusan eksplisit.
+    // Disamakan dengan .env.example (ATTENDANCE_CLEANUP_ENABLED=false).
+    'cleanup_enabled' => env('ATTENDANCE_CLEANUP_ENABLED', false),
 
     // Simpan log selama X hari (0 = tidak pernah hapus)
     'cleanup_retention_days' => env('ATTENDANCE_CLEANUP_RETENTION_DAYS', 365),

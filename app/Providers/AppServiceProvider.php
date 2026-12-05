@@ -34,8 +34,8 @@ class AppServiceProvider extends ServiceProvider
         // ========================================
         // Custom Rate Limiters
         // ========================================
-        // General API rate limit: 60 requests/minute by IP
-        RateLimiter::for('api', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
+        // Limiter 'api' dapat ditambahkan kembali saat routes/api.php dibuat
+        // (saat ini tidak ada routes/api.php dan tidak ada route memakai throttle:api).
 
         // Webhook rate limit: 120 requests/minute by IP (generous for external services)
         RateLimiter::for('webhook', fn (Request $request) => Limit::perMinute(120)->by($request->ip()));

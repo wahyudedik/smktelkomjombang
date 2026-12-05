@@ -7,7 +7,7 @@
  *
  * Priority layers:
  *   - theme_config():  Database (theme_settings) > Config File (config/themes/*.php) > Default
- *   - theme_image():   Per-theme DB > Global site setting > Theme registry default > Hardcoded
+ *   - theme_image():   Per-theme DB > Theme registry default > Hardcoded (3 tier)
  *   - theme_info():    Theme registry (config/themes.php) > Default
  *
  * @see plans/theme-system-refactoring.md
@@ -159,16 +159,19 @@ if (!function_exists('available_themes')) {
 
 if (!function_exists('theme_image')) {
     /**
-     * Resolve theme image (favicon, logo, etc.) with 4-tier fallback:
+     * Resolve theme image (favicon, logo, etc.) with 3-tier fallback:
      *
      *   1. Per-theme config (theme_config: DB theme_settings > config/themes/{theme}.php)
-     *   2. Global site setting (site_settings table — admin editable via SettingsController)
-     *   3. Theme registry default (config/themes.php → defaults key)
-     *   4. Hardcoded fallback path
+     *   2. Theme registry default (config/themes.php → defaults key)
+     *   3. Hardcoded fallback path ($defaultPath parameter)
      *
-     * Resolution logic for tiers 1-2:
-     *   - If value is a public asset path (exists in public/) → use asset()
-     *   - If value is a storage path (admin upload) → use Storage::url()
+     * Catatan: tier "global site setting" (cache('site_setting_*')) sudah dihapus
+     * karena SettingsController tidak lagi menulis cache tersebut — semua data
+     * gambar admin dipindah ke tabel theme_settings (lihat ThemeSettingController).
+     *
+     * Resolution logic untuk tier 1:
+     *   - Jika value adalah path aset publik (ada di public/) → pakai asset()
+     *   - Jika value adalah path storage (hasil upload admin) → pakai Storage::url()
      *
      * @param string $key         Image key (e.g., 'favicon', 'logo', 'logo_light')
      * @param string $defaultPath Fallback asset path if nothing found
@@ -196,19 +199,13 @@ if (!function_exists('theme_image')) {
             return $resolvePath($themeValue);
         }
 
-        // 2. Global site setting (SettingsController uploads)
-        $globalValue = cache("site_setting_{$key}");
-        if ($globalValue && is_string($globalValue) && !str_starts_with($globalValue, '#') && $globalValue !== '') {
-            return $resolvePath($globalValue);
-        }
-
-        // 3. Theme registry default (config/themes.php)
+        // 2. Theme registry default (config/themes.php)
         $registryDefault = theme_info("defaults.{$key}");
         if ($registryDefault) {
             return asset($registryDefault);
         }
 
-        // 4. Hardcoded fallback
+        // 3. Hardcoded fallback
         return $defaultPath ? asset($defaultPath) : '';
     }
 }

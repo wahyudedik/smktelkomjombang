@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\View\View;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -43,7 +45,7 @@ class PermissionController extends Controller
 
         $permissions = $query->paginate(20);
         // Performance: cache roles since they rarely change
-        $roles = cache()->remember('all_roles', 3600, fn() => Role::all());
+        $roles = cache()->remember('all_roles', 3600, fn() => Role::orderBy('name')->get());
 
         return view('permissions.index', compact('permissions', 'roles'));
     }
@@ -51,19 +53,27 @@ class PermissionController extends Controller
     /**
      * Show the form for creating a new permission
      */
-    public function create()
+    public function create(): View
     {
         $modules = $this->getAvailableModules();
         $actions = $this->getAvailableActions();
+        // Performance: cache roles since they rarely change
+        $roles = cache()->remember('all_roles', 3600, fn() => Role::orderBy('name')->get());
 
-        return view('permissions.create', compact('modules', 'actions'));
+        return view('permissions.create', compact('modules', 'actions', 'roles'));
     }
 
     /**
      * Store a newly created permission
      */
-    public function store(Request $request)
+    public function store(Request $request): RedirectResponse
     {
+        // The create form submits module + action; derive the permission name when it
+        // is not explicitly submitted (e.g. JavaScript disabled).
+        if (! $request->filled('name') && $request->filled('module') && $request->filled('action')) {
+            $request->merge(['name' => $request->module . '.' . $request->action]);
+        }
+
         $request->validate([
             'name' => 'required|string|max:255|unique:permissions',
             'display_name' => 'required|string|max:255',
@@ -135,7 +145,7 @@ class PermissionController extends Controller
         $modules = $this->getAvailableModules();
         $actions = $this->getAvailableActions();
         // Performance: cache roles since they rarely change
-        $roles = cache()->remember('all_roles', 3600, fn() => Role::all());
+        $roles = cache()->remember('all_roles', 3600, fn() => Role::orderBy('name')->get());
         $permissionRoles = $permission->roles->pluck('id')->toArray();
 
         return view('permissions.edit', compact('permission', 'modules', 'actions', 'roles', 'permissionRoles'));
@@ -207,9 +217,22 @@ class PermissionController extends Controller
     }
 
     /**
+     * Show the bulk create form
+     */
+    public function bulkCreate(): View
+    {
+        return view('permissions.bulk-create', [
+            'modules' => $this->getAvailableModules(),
+            'actions' => $this->getAvailableActions(),
+            // Performance: cache roles since they rarely change
+            'roles' => cache()->remember('all_roles', 3600, fn() => Role::orderBy('name')->get()),
+        ]);
+    }
+
+    /**
      * Bulk create permissions for a module
      */
-    public function bulkCreate(Request $request)
+    public function bulkStore(Request $request): RedirectResponse
     {
         $request->validate([
             'module' => 'nullable|string|max:100',

@@ -922,6 +922,14 @@ class PermissionSeeder extends Seeder
                 'action' => 'out.upload',
                 'guard_name' => 'web'
             ],
+            [
+                'name' => 'surat.out.edit_number',
+                'display_name' => 'Surat Keluar - Edit Nomor Surat',
+                'description' => 'Permission untuk mengubah nomor surat keluar yang sudah di-generate otomatis',
+                'module' => 'surat',
+                'action' => 'out.edit_number',
+                'guard_name' => 'web'
+            ],
 
             // Events / Kegiatan permissions
             [
@@ -1135,8 +1143,54 @@ class PermissionSeeder extends Seeder
         // Default permission assignment untuk role admin
         $adminRole = Role::where('name', 'admin')->first();
         if ($adminRole) {
-            $attendancePermissions = Permission::where('module', 'attendance')->pluck('id');
-            $adminRole->syncPermissions($attendancePermissions);
+            // PENTING: JANGAN memakai syncPermissions($attendancePermissions) saja — bersifat
+            // DESTRUKTIF terhadap permission lain yang mungkin sudah diberikan lewat
+            // Role Management (mis. surat.*, settings.*), sehingga setiap `db:seed` menghapus
+            // permission tersebut dan role admin mendapat 403 pada modul surat.
+            // Pendekatan aman: gabungkan permission yang SUDAH dimiliki admin dengan default
+            // attendance + surat yang relevan, lalu sync agar tidak ada duplikat.
+            $attendancePermissions = Permission::where('module', 'attendance')->get();
+
+            // Permission surat untuk role admin — hanya yang sudah ada di seeder (tidak membuat
+            // permission baru). sengaja TIDAK memberi `surat.settings` (khusus pengelola setting).
+            //
+            // Keputusan konservatif untuk fase ini:
+            //   - `surat.in.edit` DIBERIKAN ke admin (menyunting isi surat masuk bukan operasi
+            //     destruktif — nomor surat dari pengirim & file tidak diubah oleh update()).
+            //   - `surat.in.delete` TIDAK diberikan ke admin — hanya superadmin (konsisten dengan
+            //     keputusan Fase 2 untuk `surat.out.delete`: menghapus surat menghilangkan jejak
+            //     aktivitas sehingga butuh otoritas tertinggi).
+            //   - `surat.out.edit` DIBERIKAN ke admin (menyunting isi surat bukan operasi destruktif).
+            //   - `surat.out.delete` TIDAK diberikan ke admin — hanya superadmin. Menghapus surat
+            //     menghilangkan nomor & jejak aktivitas sehingga butuh otoritas tertinggi.
+            //   - `surat.out.edit_number` TIDAK diberikan ke admin — mengubah nomor surat yang sudah
+            //     terbit berisiko duplikasi penomoran resmi; hanya superadmin.
+            $suratPermissionNames = [
+                'surat.in.view',
+                'surat.in.create',
+                'surat.in.edit',
+                'surat.out.view',
+                'surat.out.create',
+                'surat.out.upload',
+                'surat.out.print',
+                'surat.out.edit',
+            ];
+            $suratPermissions = Permission::whereIn('name', $suratPermissionNames)->get();
+
+            // whereIn di atas otomatis melewati permission yang belum ter-seed (tidak error).
+            $adminDesiredPermissions = $adminRole->permissions()
+                ->get()
+                ->merge($attendancePermissions)
+                ->merge($suratPermissions)
+                ->unique('id')
+                ->values();
+
+            $adminRole->syncPermissions($adminDesiredPermissions);
+
+            $this->command->info(
+                'Assigned ' . $adminDesiredPermissions->count() . ' permissions to admin role'
+                . ' (attendance + surat: ' . $suratPermissions->count() . ')'
+            );
 
             // Assign buku-tamu permissions ke admin (kecuali delete)
             $adminBukuTamuPermissions = Permission::whereIn('name', [

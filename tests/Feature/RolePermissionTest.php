@@ -24,7 +24,6 @@ class RolePermissionTest extends TestCase
         ]);
         $superadminRole = $this->getOrCreateRole('superadmin');
         $this->superadmin->syncRoles([$superadminRole]);
-        $this->superadmin->updateQuietly(['user_type' => 'superadmin']);
     }
 
     /** @test */
@@ -73,7 +72,6 @@ class RolePermissionTest extends TestCase
 
         $user->refresh();
         $this->assertTrue($user->hasRole('admin'));
-        $this->assertEquals('admin', $user->user_type);
     }
 
     /** @test */
@@ -132,11 +130,9 @@ class RolePermissionTest extends TestCase
         $user = User::factory()->create();
         $customRole = $this->getOrCreateRole('osis');
         $user->syncRoles([$customRole]);
-        $user->updateQuietly(['user_type' => 'osis']);
 
         // Check if middleware allows custom role
         $this->assertTrue($user->hasRole('osis'));
-        $this->assertEquals('osis', $user->user_type);
     }
 
     /** @test */
@@ -171,7 +167,7 @@ class RolePermissionTest extends TestCase
     }
 
     /** @test */
-    public function user_type_is_synced_after_role_assignment()
+    public function role_is_synced_after_assignment()
     {
         $user = User::factory()->create();
         $role = $this->getOrCreateRole('guru');
@@ -179,11 +175,8 @@ class RolePermissionTest extends TestCase
         $user->syncRoles([$role]);
         $user->refresh();
 
-        $primaryRole = $user->roles->first();
-        if ($primaryRole && $user->user_type !== $primaryRole->name) {
-            $user->updateQuietly(['user_type' => $primaryRole->name]);
-        }
-
-        $this->assertEquals('guru', $user->user_type);
+        // Kolom `user_type` sudah dihapus; sumber kebenaran otorisasi adalah relasi role Spatie.
+        $this->assertTrue($user->hasRole('guru'));
+        $this->assertEquals('guru', $user->roles->first()?->name);
     }
 }

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\Kelulusan;
 use App\Models\Siswa;
 use App\Models\Role;
+use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Illuminate\Support\Facades\Hash;
@@ -14,9 +15,17 @@ class KelulusanFlowTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected User $admin;
+
+    protected Siswa $siswa;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Route admin/lulus dilindungi middleware permission:kelulusan.* —
+        // permission harus di-seed agar Gate menemukan permission tersebut.
+        $this->seed(PermissionSeeder::class);
 
         // Create admin user
         $this->admin = User::factory()->create([
@@ -25,7 +34,12 @@ class KelulusanFlowTest extends TestCase
         ]);
         $adminRole = $this->getOrCreateRole('admin');
         $this->admin->syncRoles([$adminRole]);
-        $this->admin->updateQuietly(['user_type' => 'admin']);
+        $this->admin->givePermissionTo([
+            'kelulusan.view',
+            'kelulusan.create',
+            'kelulusan.edit',
+            'kelulusan.delete',
+        ]);
 
         // Create siswa data
         $this->siswa = Siswa::factory()->create([
@@ -41,13 +55,15 @@ class KelulusanFlowTest extends TestCase
     /** @test */
     public function admin_can_create_kelulusan()
     {
+        // Validasi controller: 'tahun_ajaran' => 'required|string|max:20'
+        // (kolom sudah diubah menjadi string) → kirim sebagai string.
         $kelulusanData = [
             'siswa_id' => $this->siswa->id,
             'nama' => $this->siswa->nama_lengkap,
             'nisn' => $this->siswa->nisn,
             'nis' => $this->siswa->nis,
             'jurusan' => $this->siswa->jurusan,
-            'tahun_ajaran' => 2024,
+            'tahun_ajaran' => '2024',
             'status' => 'lulus',
         ];
 
@@ -70,7 +86,7 @@ class KelulusanFlowTest extends TestCase
             'nisn' => $this->siswa->nisn,
             'nis' => $this->siswa->nis,
             'jurusan' => $this->siswa->jurusan,
-            'tahun_ajaran' => 2024,
+            'tahun_ajaran' => '2024',
             'status' => 'lulus',
         ];
 
@@ -164,9 +180,15 @@ class KelulusanFlowTest extends TestCase
             'nisn' => '0000000000',
         ];
 
-        $response = $this->post(route('admin.lulus.check.process'), $checkData);
+        // Route admin.lulus.check.process berada di grup auth+role+permission,
+        // jadi harus diakses sebagai admin (guest akan di-redirect ke /login).
+        $response = $this->actingAs($this->admin)
+            ->post(route('admin.lulus.check.process'), $checkData);
 
-        $response->assertSessionHasErrors('nisn');
+        // KelulusanController::processCheck() melaporkan NISN tidak ditemukan
+        // lewat flash session 'error' (bukan validation errors) dan redirect back.
+        $response->assertRedirect();
+        $response->assertSessionHas('error');
     }
 
     /** @test */

@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Models\Events;
+use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -22,16 +23,17 @@ class EventControllerTest extends TestCase
     {
         parent::setUp();
 
+        // Permission harus di-seed sebelum givePermissionTo() agar Spatie tidak
+        // melempar PermissionDoesNotExist.
+        $this->seed(PermissionSeeder::class);
+
         $this->admin = User::factory()->create([
             'email' => 'admin@test.com',
             'password' => Hash::make('password'),
         ]);
         $adminRole = $this->getOrCreateRole('admin');
         $this->admin->syncRoles([$adminRole]);
-        $this->admin->givePermissionTo('events.create');
-        $this->admin->givePermissionTo('events.view');
-        $this->admin->givePermissionTo('events.edit');
-        $this->admin->givePermissionTo('events.delete');
+        $this->admin->givePermissionTo(['events.create', 'events.view', 'events.edit', 'events.delete']);
     }
 
     /** @test */

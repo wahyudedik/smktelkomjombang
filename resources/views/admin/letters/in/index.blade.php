@@ -48,11 +48,30 @@
                                                 <span class="text-slate-400 text-sm">-</span>
                                             @endif
                                         </td>
-                                        <td class="px-4 py-3 text-right space-x-2">
+                                        <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                                             <a href="{{ route('admin.letters.in.show', $letter->id) }}"
-                                                class="text-blue-600 hover:text-blue-800">
+                                                class="text-blue-600 hover:text-blue-800" title="Lihat">
                                                 <i class="fas fa-eye"></i>
                                             </a>
+
+                                            @can('surat.in.edit')
+                                                <a href="{{ route('admin.letters.in.edit', $letter) }}"
+                                                    class="text-teal-600 hover:text-teal-800" title="Edit">
+                                                    <i class="fas fa-pen"></i>
+                                                </a>
+                                            @endcan
+
+                                            @can('surat.in.delete')
+                                                <form action="{{ route('admin.letters.in.destroy', $letter) }}"
+                                                    method="POST" class="inline"
+                                                    onsubmit="return confirm('Yakin ingin menghapus surat masuk {{ $letter->reference_number ? addslashes($letter->reference_number) : '#' }}? Tindakan ini tidak dapat dibatalkan.');">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="text-red-600 hover:text-red-800" title="Hapus">
+                                                        <i class="fas fa-trash"></i>
+                                                    </button>
+                                                </form>
+                                            @endcan
                                         </td>
                                     </tr>
                                 @empty

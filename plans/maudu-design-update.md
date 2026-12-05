@@ -11,6 +11,7 @@
 - **Integration Layer:** Blade components di `resources/views/components/maudu/`
 
 **Aturan:**
+
 - Template HTML client **TIDAK BOLEH DIUBAH**
 - Asset di `public/assets_maudu/` **TIDAK BOLEH DIUBAH**
 - Yang diubah: **Blade components** (sebagai penghubung template ↔ backend)
@@ -24,8 +25,8 @@
 ### 2.1 Header / Navbar
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
-| Logo (favicon.png + logo nama.png) | `theme_image('logo')` | ✅ Ada | 4-tier resolution sudah berfungsi |
+| ----------------- | -------------- | -------- | ------------ |
+| Logo (favicon.png + logo nama.png) | `theme_image('logo')` | ✅ Ada | 3-tier resolution sudah berfungsi |
 | Social: Facebook | `theme_config('facebook_url')` | ✅ Ada | Config sudah ada |
 | Social: Instagram | `theme_config('instagram_url')` | ✅ Ada | Config sudah ada |
 | Social: YouTube | `theme_config('youtube_url')` | ✅ Ada | Config sudah ada |
@@ -50,7 +51,7 @@
 ### 2.2 Hero Slider
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
+| ----------------- | -------------- | -------- | ------------ |
 | Slide 1 Background | `theme_config('hero_images.0')` | ✅ Ada | Config sudah ada |
 | Slide 2 Background | `theme_config('hero_images.1')` | ✅ Ada | Config sudah ada |
 | Slide 3 Background | `theme_config('hero_images.2')` | ✅ Ada | Config sudah ada |
@@ -63,6 +64,7 @@
 | PPDB button URL | `theme_config('ppdb_url')` | ✅ Ada | Config sudah ada |
 
 **Gap:**
+
 1. Perlu tambah field hero slide text di `config/themes/maudu.php`
 2. Default values dari template HTML:
    - Slide 1: subtitle="Welcome To MAUDU Library", title="Grand Opening MAUDU Library"
@@ -74,7 +76,7 @@
 ### 2.3 Feature Area
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
+| ----------------- | -------------- | -------- | ------------ |
 | Feature 1: E-LIBRARY | `theme_config('features[0]')` | ✅ Ada | Config sudah ada |
 | Feature 2: SERTIFIKASI KOMPETENSI | `theme_config('features[1]')` | ✅ Ada | Config sudah ada |
 | Feature 3: KARYA LITERASI | `theme_config('features[2]')` | ✅ Ada | Config sudah ada |
@@ -86,12 +88,13 @@
 ### 2.4 Campus Life / Kepala Madrasah
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
+| ----------------- | -------------- | -------- | ------------ |
 | Photo | `theme_config('kepala_sekolah.photo')` | ❌ Kosong | Perlu diisi (template pakai `campus-life/01.jpg`) |
 | Nama | `theme_config('kepala_sekolah.name')` | ❌ Kosong | **Perlu diisi:** "Khoiruddinul Qoyyum,S.S.,M.Pd" |
 | Deskripsi | `theme_config('kepala_sekolah.description')` | ❌ Kosong | **Perlu diisi:** 2 paragraf dari template |
 
 **Gap:**
+
 1. Field `kepala_sekolah` di config sudah ada tapi **kosong**
 2. Perlu isi default values dari template
 3. Fallback image: template pakai `campus-life/01.jpg`, Blade pakai `team/01.jpg`
@@ -102,10 +105,11 @@
 
 | Elemen Template | Data Backend | Status | Keterangan |
 |-----------------|--------------|--------|------------|
-| Video URL | `theme_config('video_url')` | ✅ Ada | "https://www.youtube.com/watch?v=ckHzmP1evNU" |
+| Video URL | `theme_config('video_url')` | ✅ Ada | "<https://www.youtube.com/watch?v=ckHzmP1evNU>" |
 | Background Image | `theme_config('video_thumbnail')` | ❌ Kosong | Perlu diisi default: `assets_maudu/assets/img/video/01.jpg` |
 
 **Gap:**
+
 1. `video_thumbnail` kosong di config — perlu isi default
 
 ---
@@ -113,7 +117,7 @@
 ### 2.6 Counter Area
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
+| ----------------- | -------------- | -------- | ------------ |
 | Mata Pelajaran: 24 | Hardcoded di Blade | ✅ Ada | Sudah benar |
 | Peserta Didik: 800 | `$siswaCount` dari controller | ✅ Ada | Dynamic dari DB |
 | Tenaga Pendidik: 98 | Hardcoded di Blade | ✅ Ada | Sudah benar |
@@ -125,7 +129,7 @@
 ### 2.7 About Area (Program Unggulan)
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
+| ----------------- | -------------- | -------- | ------------ |
 | Gallery images | Hardcoded di Blade | ✅ Ada | 01.jpg, 02.jpg, 03.jpg |
 | Experience text | Hardcoded di Blade | ✅ Ada | Perlu update teks |
 | Program 1: KURIKULUM MADRASAH | `theme_config('program_unggulan[0]')` | ✅ Ada | Config sudah ada |
@@ -136,6 +140,7 @@
 | WA number | `theme_config('whatsapp')` / `theme_config('phone')` | ✅ Ada | Config sudah ada |
 
 **Gap:**
+
 1. Deskripsi program perlu diupdate agar sesuai template (lebih detail)
 2. Experience box teks perlu update
 3. **BUG:** Extra `</div>` di baris 97 about-area.blade.php
@@ -145,12 +150,13 @@
 ### 2.8 Choose Area (Program Peminatan)
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
+| ----------------- | -------------- | -------- | ------------ |
 | IPA | `theme_config('program_peminatan[0]')` | ✅ Ada | Config sudah ada |
 | IPS | `theme_config('program_peminatan[1]')` | ✅ Ada | Config sudah ada |
 | Keagamaan | `theme_config('program_peminatan[2]')` | ✅ Ada | Config sudah ada |
 
 **Gap:**
+
 1. Deskripsi perlu diupdate agar sesuai template (lebih detail)
 2. `full_name` perlu diupdate ke format UPPER CASE seperti template
 
@@ -164,6 +170,7 @@
 | Default posts (jika kosong) | Hardcoded di Blade | ✅ Ada | Default fallback sudah ada |
 
 **Gap:**
+
 1. **Layout:** Template pakai **grid layout** (6 items, 2 rows), Blade pakai **owl-carousel slider**
 2. **Struktur HTML:** Perlu disesuaikan agar identik dengan template
 3. **Pagination:** Template ada, Blade tidak ada
@@ -178,6 +185,7 @@
 | Default testimonials (jika kosong) | Hardcoded di Blade | ✅ Ada | 3 default generik |
 
 **Gap:**
+
 1. Default testimonials perlu diganti dengan konten asli MAUDU dari template (5 alumni)
 2. Subtitle perlu update
 
@@ -197,8 +205,8 @@
 ### 2.12 Footer
 
 | Elemen Template | Data Backend | Status | Keterangan |
-|-----------------|--------------|--------|------------|
-| Logo light | `theme_image('logo_light')` | ✅ Ada | 4-tier resolution |
+| ----------------- | -------------- | -------- | ------------ |
+| Logo light | `theme_image('logo_light')` | ✅ Ada | 3-tier resolution |
 | About text | Hardcoded di Blade | ✅ Ada | Sudah sesuai template |
 | WhatsApp | `theme_config('whatsapp_url')` | ✅ Ada | Config sudah ada |
 | Address | `theme_config('address')` | ✅ Ada | Config sudah ada |
@@ -214,7 +222,7 @@
 ### 2.13 Sections TIDAK ADA di Template tapi ADA di Blade
 
 | Section Blade | Ada di Template? | Keputusan |
-|---------------|-------------------|-----------|
+| --------------- | ------------------- | ----------- |
 | `<x-maudu.programs>` | ❌ Tidak | **HAPUS dari urutan** — Tidak ada di template |
 | `<x-maudu.cta>` | ❌ Tidak | **HAPUS dari urutan** — Tidak ada di template |
 | `<x-maudu.events>` | ❌ Tidak | **HAPUS dari urutan** — Tidak ada di template |
@@ -227,7 +235,7 @@
 ### 3.1 Config Gaps (perlu update `config/themes/maudu.php`)
 
 | Field | Nilai Default dari Template |
-|-------|-----------------------------|
+| ------- | ----------------------------- |
 | `kepala_sekolah.name` | "Khoiruddinul Qoyyum,S.S.,M.Pd" |
 | `kepala_sekolah.photo` | "" (kosong, fallback ke image default) |
 | `kepala_sekolah.description` | 2 paragraf dari template (lihat Section 9) |
@@ -253,7 +261,7 @@
 ### 3.3 Blade Component Gaps
 
 | Component | Gap Utama |
-|-----------|-----------|
+| ----------- | ----------- |
 | `header.blade.php` | Struktur logo navbar, class INFORMASI PENDAFTARAN button |
 | `hero-slider.blade.php` | Tambah icon subtitle, update animasi per slide, hapus CTA button & deskripsi |
 | `feature-area.blade.php` | Tambah numbering (01/02/03) |
@@ -277,15 +285,19 @@
 ## 4. Rencana Implementasi
 
 ### Fase 1: Config Update
+
 Update [`config/themes/maudu.php`](config/themes/maudu.php) dengan default values dari template.
 
 ### Fase 2: Controller Update
+
 Update [`app/Http/Controllers/LandingController.php`](app/Http/Controllers/LandingController.php) `getSiteSettings()` defaults.
 
 ### Fase 3: Main View Reorder
+
 Update [`resources/views/maudu.blade.php`](resources/views/maudu.blade.php) — reorder sections, hapus sections yang tidak ada di template.
 
 **Urutan BARU (sesuai template):**
+
 1. Hero Slider
 2. Feature Area
 3. Kepala Madrasah
@@ -298,6 +310,7 @@ Update [`resources/views/maudu.blade.php`](resources/views/maudu.blade.php) — 
 10. Partner
 
 ### Fase 4: Component Updates (urutan eksekusi)
+
 1. `header.blade.php` — struktur logo navbar
 2. `hero-slider.blade.php` — icon, animasi, hapus CTA
 3. `feature-area.blade.php` — numbering
@@ -310,6 +323,7 @@ Update [`resources/views/maudu.blade.php`](resources/views/maudu.blade.php) — 
 10. `footer.blade.php` — minor adjustments
 
 ### Fase 5: Testing
+
 - Clear cache
 - Test landing page MAUDU
 - Test dynamic theme: default vs custom
@@ -335,15 +349,19 @@ flowchart TD
 ## 6. File yang Diupdate
 
 ### Config (1 file)
+
 - `config/themes/maudu.php`
 
 ### Controller (1 file)
+
 - `app/Http/Controllers/LandingController.php`
 
 ### Main View (1 file)
+
 - `resources/views/maudu.blade.php`
 
 ### Components (10 files)
+
 - `resources/views/components/maudu/header.blade.php`
 - `resources/views/components/maudu/hero-slider.blade.php`
 - `resources/views/components/maudu/feature-area.blade.php`
@@ -356,6 +374,7 @@ flowchart TD
 - `resources/views/components/maudu/footer.blade.php`
 
 ### TIDAK Diupdate
+
 - `public/assets_maudu/` — **DILARANG DIUBAH**
 - `resources/views/layouts/maudu.blade.php` — Sudah benar
 - `resources/views/components/maudu/video.blade.php` — Sudah sesuai template
@@ -375,6 +394,7 @@ flowchart TD
 ### 7.1 Layout & Design System
 
 Semua halaman detail MAUDU sudah benar:
+
 - Menggunakan `@extends('layouts.maudu')` → otomatis dapat header, footer, CSS, JS yang sama
 - Menggunakan `<x-maudu.breadcrumb>` → komponen breadcrumb yang konsisten
 - Menggunakan CSS dari `assets_maudu/assets/css/style.css` → framework yang sama
@@ -382,7 +402,7 @@ Semua halaman detail MAUDU sudah benar:
 ### 7.2 File Detail Pages yang Sudah Ada
 
 | File | Status | Catatan |
-|------|--------|---------|
+| ------ | -------- | --------- |
 | `berita/public/index-maudu.blade.php` | ✅ Ada | Grid layout, search, pagination |
 | `berita/public/show-maudu.blade.php` | ✅ Ada | Single article, sidebar, share buttons |
 | `pages/public/index-maudu.blade.php` | ✅ Ada | Pages listing |
@@ -395,6 +415,7 @@ Semua halaman detail MAUDU sudah benar:
 ### 7.3 Masalah: Hardcoded Inline Styles
 
 Beberapa halaman detail menggunakan **inline styles** dengan warna hardcoded `#1a5632` (hijau). Ini tidak ideal karena:
+
 1. Tidak konsisten dengan template yang menggunakan CSS classes
 2. Tidak bisa di-customize via admin
 
@@ -413,7 +434,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.1 Header (`header.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Logo navbar | `navbar-brand d-inline-flex align-items-center gap-2 me-lg-5` | `navbar-brand` + inline style `margin-right: 25px` | ✅ Ya |
 | Social text | `Follow Us:` | `Ikuti Kami:` | ⚠️ Opsional |
 | Location icon | `far fa-location-dot` | `fas fa-location-dot` | ✅ Ya |
@@ -428,7 +449,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.2 Hero Slider (`hero-slider.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Subtitle wrapper | `<h6 class="hero-sub-title">` | `<h6 class="hero-subtitle">` | ✅ Ya — `hero-sub-title` vs `hero-subtitle` |
 | Subtitle icon | `<i class="far fa-book-open-reader"></i>` | Tidak ada | ✅ Ya — perlu ditambah |
 | Title wrapper | `<h1 class="hero-title">` | `<h1 class="hero-title">` | ❌ Sudah benar |
@@ -441,7 +462,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.3 Feature Area (`feature-area.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Numbering | `<span class="count">01</span>` | TIDAK ADA | ✅ Ya — perlu ditambah |
 | Feature icon | `<div class="feature-icon"><img src="...svg">` | `<div class="feature-icon"><i class="fas fa-...">` | ❌ FA icons OK |
 | Feature title | `<h4 class="feature-title">` | `<h4 class="feature-title">` | ❌ Sudah benar |
@@ -450,7 +471,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.4 About Kepala (`about-kepala.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Image wrapper animasi | `wow fadeInLeft` | `wow fadeInUp` | ✅ Ya — perlu `fadeInLeft` |
 | Image fallback path | `campus-life/01.jpg` | `team/01.jpg` | ✅ Ya — perlu update |
 | Image class | `<img src="..." alt="">` | `<img ... class="img-fluid rounded">` | ⚠️ Minor — FA add rounded OK |
@@ -461,7 +482,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.5 Counter (`counter.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Icon wrapper | `<div class="icon">` | `<div class="counter-icon">` | ✅ Ya — `icon` vs `counter-icon` |
 | Counter number | `<span class="counter" data-count="+" data-to="24" data-speed="3000">` | `<span class="counter" data-count="24">` | ✅ Ya — perlu `data-to` dan `data-speed` |
 | Title | `<h6 class="title">` | `<h4 class="counter-title">` | ✅ Ya — `h6.title` vs `h4.counter-title` |
@@ -470,7 +491,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.6 About Area (`about-area.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Experience box | `<div class="about-experience mt-4"><div class="about-experience-icon"><img src="...monitor.svg"></div><b class="text-start">Gallery Kegiatan<br> MAUDU Rejoso</b></div>` | `<div class="about-experience mt-4"><span class="experience-number">15+</span><span class="experience-text">Tahun Pengalaman</span></div>` | ✅ Ya — struktur berbeda |
 | Image 03 | `<img class="img-3 mt-4" src="assets/img/about/03.jpg">` | TIDAK ADA | ✅ Ya — perlu ditambah |
 | Tagline | `<span class="site-title-tagline"><i class="far fa-book-open-reader"></i> INFORMASI</span>` | `<span class="sub-title">INFORMASI</span>` | ✅ Ya — class berbeda |
@@ -484,7 +505,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.7 Choose Area (`choose-area.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Tagline | `<span class="site-title-tagline"><i class="far fa-book-open-reader"></i> Program Peminatan</span>` | `<span class="sub-title">Mengapa Memilih Kami</span>` | ✅ Ya — class + teks berbeda |
 | Title | `<h2 class="site-title text-white mb-10">3 <span>Program </span> Peminatan</h2>` | `<h2 class="title text-white">Program Peminatan</h2>` | ✅ Ya — `site-title` vs `title`, teks berbeda |
 | Peminatan full_name | UPPER CASE format | Title Case format | ✅ Ya — perlu update |
@@ -492,7 +513,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.8 Blog (`blog.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Section wrapper | `<div class="portfolio-area py-120">` | `<div class="blog-area py-120">` | ✅ Ya — `portfolio-area` vs `blog-area` |
 | Grid layout | `<div class="row"><div class="col-md-6 col-lg-4">` | `<div class="blog-slider owl-carousel owl-theme">` | ✅ Ya — **slider vs grid** |
 | Tagline | `<span class="site-title-tagline"><i class="far fa-book-open-reader"></i> Kegiatan MAUDU</span>` | `<span class="sub-title">Berita</span>` | ✅ Ya — class + teks berbeda |
@@ -508,7 +529,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.9 Testimonial (`testimonial.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Tagline | `<span class="site-title-tagline"><i class="far fa-book-open-reader"></i> Testimonials</span>` | `<span class="sub-title">Testimoni</span>` | ✅ Ya — class + teks berbeda |
 | Title | `<h2 class="site-title text-white">Apa Kata<span> Alumni ?</span></h2>` | `<h2 class="title">Apa Kata Mereka?</h2>` | ✅ Ya — class + teks berbeda |
 | Subtitle | `<p class="text-white">Alumni kuliah di dalam Negeri dan di luar Negeri</p>` | `<p class="desc">Cerita dari alumni dan siswa...</p>` | ✅ Ya — perlu update |
@@ -521,7 +542,7 @@ Detail pages **BUKAN bagian dari Fase 1-5** ini. Mereka sudah berfungsi dan meng
 ### 8.10 Footer (`footer.blade.php`)
 
 | Elemen | Class Template | Class Blade Saat Ini | Perlu Diubah? |
-|--------|---------------|---------------------|---------------|
+| -------- | --------------- | --------------------- | --------------- |
 | Footer shape | TIDAK ADA | `<div class="footer-shape"><img src="...03.png">` | ⚠️ Tambahan Blade — OK |
 | All major classes | Identik | Identik | ❌ Sudah benar |
 

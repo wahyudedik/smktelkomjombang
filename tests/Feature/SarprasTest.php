@@ -25,9 +25,8 @@ class SarprasTest extends TestCase
         parent::setUp();
 
         // Create test user with sarpras role
-        $this->user = User::factory()->create([
-            'user_type' => 'sarpras'
-        ]);
+        // Kolom `user_type` sudah dihapus dari tabel users — otorisasi murni via Spatie role.
+        $this->user = User::factory()->create();
 
         // Assign sarpras role using Spatie
         $role = $this->getOrCreateRole('sarpras');
@@ -288,7 +287,11 @@ class SarprasTest extends TestCase
         $kategoriData = [
             'nama_kategori' => '<script>alert("xss")</script>Test Kategori',
             'kode_kategori' => 'TEST-SANITIZE',
-            'deskripsi' => '<b>Bold text</b> and <script>alert("xss")</script>',
+            // `<b>` sengaja TIDAK diuji sebagai tag yang harus dihapus: ContentSanitizer
+            // memang mengizinkan formatting dasar (ALLOWED_TAGS berisi 'b'). Yang diuji
+            // adalah tag yang BENAR-BENAR dilarang: <script> dan <iframe>.
+            'deskripsi' => '<b>Bold text</b> and <script>alert("xss")</script>'
+                . '<iframe src="https://evil.example/xss"></iframe>',
             'is_active' => true
         ];
 
@@ -299,10 +302,18 @@ class SarprasTest extends TestCase
         // Get the created kategori to check sanitized content
         $kategori = KategoriSarpras::where('kode_kategori', 'TEST-SANITIZE')->first();
         $this->assertNotNull($kategori);
-        // Check that script tags are removed but content remains
-        $this->assertStringNotContainsString('<script>', $kategori->nama_kategori);
-        $this->assertStringNotContainsString('<script>', $kategori->deskripsi);
-        $this->assertStringNotContainsString('<b>', $kategori->deskripsi);
+
+        // Tag berbahaya dihapus dari kedua field
+        $this->assertStringNotContainsString('<script', $kategori->nama_kategori);
+        $this->assertStringNotContainsString('<script', $kategori->deskripsi);
+        $this->assertStringNotContainsString('<iframe', $kategori->deskripsi);
+
+        // Teks asli tetap dipertahankan (sanitasi tidak membuang seluruh isi)
+        $this->assertStringContainsString('Test Kategori', $kategori->nama_kategori);
+        $this->assertStringContainsString('Bold text', $kategori->deskripsi);
+
+        // Formatting dasar yang memang diizinkan tetap dipertahankan
+        $this->assertStringContainsString('<b>Bold text</b>', $kategori->deskripsi);
     }
 
     /** @test */
@@ -342,9 +353,8 @@ class SarprasTest extends TestCase
     /** @test */
     public function unauthorized_user_cannot_access_sarpras()
     {
-        $unauthorizedUser = User::factory()->create([
-            'user_type' => 'siswa'
-        ]);
+        // User tanpa role sarpras/admin/superadmin → 403 dari middleware role.
+        $unauthorizedUser = User::factory()->create();
 
         $response = $this->actingAs($unauthorizedUser)->get('/admin/sarpras');
 

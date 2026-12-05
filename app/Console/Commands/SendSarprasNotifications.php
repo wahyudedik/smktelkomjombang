@@ -35,9 +35,11 @@ class SendSarprasNotifications extends Command
         $this->info('🔔 Checking for Sarpras notifications...');
 
         // Get barang rusak yang perlu maintenance
+        // Status maintenance "aktif" = selain 'selesai' dan 'dibatalkan'.
+        // 'pending' bukan status valid (lihat SarprasController::storeMaintenance()).
         $barangRusakPerluMaintenance = Barang::where('kondisi', 'rusak')
             ->whereDoesntHave('maintenance', function ($query) {
-                $query->whereIn('status', ['pending', 'dalam_proses']);
+                $query->whereIn('status', ['dijadwalkan', 'sedang_dikerjakan', 'dalam_proses']);
             })
             ->count();
 

@@ -9,11 +9,34 @@
         <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-6 text-slate-900">
-                    <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
+                    <div class="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3 mb-6">
                         <h2 class="text-xl font-semibold text-slate-800">Detail Surat Masuk</h2>
-                        <a href="{{ route('admin.letters.in.index') }}" class="text-slate-500 hover:text-slate-700">
-                            <i class="fas fa-arrow-left mr-1"></i> Kembali
-                        </a>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a href="{{ route('admin.letters.in.index') }}"
+                                class="text-slate-500 hover:text-slate-700 px-3 py-2">
+                                <i class="fas fa-arrow-left mr-1"></i> Kembali
+                            </a>
+
+                            @can('surat.in.edit')
+                                <a href="{{ route('admin.letters.in.edit', $letter) }}"
+                                    class="inline-flex items-center bg-teal-600 text-white px-3 py-2 rounded-lg text-sm hover:bg-teal-700 transition-colors">
+                                    <i class="fas fa-pen mr-2"></i> Edit Surat
+                                </a>
+                            @endcan
+
+                            @can('surat.in.delete')
+                                <form action="{{ route('admin.letters.in.destroy', $letter) }}" method="POST"
+                                    class="inline"
+                                    onsubmit="return confirm('Yakin ingin menghapus surat masuk {{ $letter->reference_number ? addslashes($letter->reference_number) : '#' }}? Tindakan ini tidak dapat dibatalkan.');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit"
+                                        class="inline-flex items-center bg-red-600 text-white px-3 py-2 rounded-lg text-sm hover:bg-red-700 transition-colors">
+                                        <i class="fas fa-trash mr-2"></i> Hapus
+                                    </button>
+                                </form>
+                            @endcan
+                        </div>
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">

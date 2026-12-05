@@ -99,14 +99,16 @@
                             Assign to Roles
                         </label>
                         <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-                            @foreach ($roles as $role)
+                            @forelse ($roles as $role)
                                 <label class="flex items-center">
                                     <input type="checkbox" name="assign_to_roles[]" value="{{ $role->id }}"
                                         {{ in_array($role->id, old('assign_to_roles', [])) ? 'checked' : '' }}
                                         class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
                                     <span class="ml-2 text-sm text-slate-700">{{ $role->name }}</span>
                                 </label>
-                            @endforeach
+                            @empty
+                                <p class="text-sm text-slate-500">Belum ada role yang tersedia.</p>
+                            @endforelse
                         </div>
                         @error('assign_to_roles')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>

@@ -63,7 +63,8 @@ class LandingControllerComprehensiveTest extends TestCase
     /** @test */
     public function telkom_landing_has_testimonials(): void
     {
-        Testimonial::factory()->count(3)->create(['status' => 'approved', 'is_featured' => true]);
+        // Tabel testimonials tidak punya kolom `status`; moderasi memakai `is_approved`.
+        Testimonial::factory()->count(3)->create(['is_approved' => true, 'is_featured' => true]);
 
         $response = $this->get('/telkom');
 

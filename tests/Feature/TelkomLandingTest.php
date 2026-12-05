@@ -2,17 +2,20 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class TelkomLandingTest extends TestCase
 {
+    use RefreshDatabase;
+
     /**
      * Test that the telkom landing page loads successfully
      */
     public function test_telkom_landing_page_loads()
     {
         $response = $this->get('/telkom');
-        
+
         $response->assertStatus(200);
         $response->assertViewIs('telkom');
     }
@@ -23,7 +26,7 @@ class TelkomLandingTest extends TestCase
     public function test_telkom_landing_page_has_required_data()
     {
         $response = $this->get('/telkom');
-        
+
         $response->assertStatus(200);
         $response->assertViewHas('siswaCount');
         $response->assertViewHas('kelulusanPercentage');
@@ -39,7 +42,7 @@ class TelkomLandingTest extends TestCase
     public function test_telkom_route_name()
     {
         $response = $this->get(route('landing.telkom'));
-        
+
         $response->assertStatus(200);
     }
 }

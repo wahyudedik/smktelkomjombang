@@ -23,8 +23,9 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 ## Fitur Utama
 
 ### Landing Page Multi-Tema
+
 - **Convention-based Theming**: Tambah tema baru tanpa ubah controller/routes
-- **4-Tier Favicon/Logo Resolution**: Per-theme DB → Global setting → Registry default → Hardcoded
+- **3-Tier Favicon/Logo Resolution**: Per-theme DB → Registry default → Hardcoded (tier global `site_setting_*` sudah dihapus)
 - **Dynamic Menu Navigation**: Menu dari config, bukan hardcoded di view
 - **View Override Convention**: `{base}-{theme}.blade.php` untuk override per tema
 - **Theme Registry**: [`config/themes.php`](config/themes.php) — central definition semua tema
@@ -32,6 +33,7 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 - **Tema Tersedia**: Telkom, MAUDU (dapat ditambah via config)
 
 ### Absensi ZKTeco iClock
+
 - **CRUD User Management**: Tambah/edit/hapus user absensi dari web
 - **Auto-Sync ke Device**: User otomatis ter-sync ke perangkat ZKTeco via ADMS command queue
 - **Biometric Enrollment**: Enroll fingerprint (10 jari), face recognition, dan RFID card
@@ -49,12 +51,14 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 - **Status Sync**: Lihat status sync user ke device (pending/sent/done/failed)
 
 **Perangkat yang Didukung:**
+
 - ZKTeco MB20 (fingerprint + face + RFID)
 - ZKTeco MB160 (face + finger + card)
 - ZKTeco MB360 (akurasi tinggi)
 - ZKTeco iFace 302 / iFace 402 (profesional)
 
 ### Modul Akademik
+
 - **Guru Management**: Data lengkap guru dengan NIP, sertifikasi, PIN mapping absensi
 - **Siswa Management**: Data siswa dengan NIS/NISN, kelas, jurusan, data orang tua
 - **Kelas & Jurusan**: Organisasi siswa per kelas dan jurusan
@@ -64,6 +68,7 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 - **Import/Export**: Excel, PDF, JSON, XML untuk semua modul akademik
 
 ### Dashboard & Analytics
+
 - **Dashboard Interaktif**: Overview statistik dengan grafik real-time dan caching
 - **Analytics Mendalam**: Tracking kehadiran, keterlambatan, dan trend absensi
 - **Role-based Dashboard**: Dashboard khusus untuk setiap role (Admin, Guru, Siswa)
@@ -72,6 +77,7 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 - **Module Usage**: Persentase penggunaan per modul
 
 ### Manajemen User & Role
+
 - **Multi-Role System**: superadmin, admin, guru, siswa, sarpras, osis
 - **Spatie Permission**: RBAC granular dengan permission
 - **User Management**: CRUD + invite system + bulk import (superadmin)
@@ -80,6 +86,7 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 - **Audit Logging**: Tracking semua aktivitas penting
 
 ### Modul Lainnya
+
 - **OSIS Voting**: Dashboard, CRUD calon/pemilih, anti-fraud (IP, user_agent, one-vote), analytics + export PDF
 - **E-Surat**: Surat masuk/keluar, auto-numbering, blocking logic, print PDF
 - **Sarana Prasarana**: Kategori barang, barcode/QR, ruang, sarana, maintenance, import/export
@@ -93,6 +100,7 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 - **PWA**: Installable + offline mode
 
 ### Keamanan
+
 - **CSRF Protection**: Laravel default
 - **XSS Protection**: Eloquent ORM + Blade escaping + ContentSanitizer
 - **SQL Injection Protection**: Eloquent ORM
@@ -107,8 +115,9 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 ## Teknologi yang Digunakan
 
 ### Backend
+
 | Layer | Teknologi |
-|-------|-----------|
+| ------- | ----------- |
 | Framework | Laravel 12 |
 | PHP | >= 8.2 |
 | Database | MySQL 8.0 (`telkom_db`) |
@@ -120,8 +129,9 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 | Push Notification | minishlink/web-push |
 
 ### Frontend
+
 | Layer | Teknologi |
-|-------|-----------|
+| ------- | ----------- |
 | Admin Panel | Tailwind CSS 3 + Alpine.js |
 | Landing Page | Bootstrap 5 + jQuery |
 | JS Libraries | Alpine.js, jQuery, Owl Carousel, WOW.js, SweetAlert2, Chart.js |
@@ -129,8 +139,9 @@ Sistem informasi terpadu berbasis Laravel 12 untuk SMK yang mengelola landing pa
 | Asset Bundler | Vite 7 |
 
 ### Integrasi
+
 | Layer | Teknologi |
-|-------|-----------|
+| ------- | ----------- |
 | ZKTeco iClock | cdata, getrequest, devicecmd, biometric enrollment |
 | Instagram | Meta Business Login Flow, Graph API, Webhooks |
 | VAPID | Web Push API |
@@ -153,6 +164,7 @@ Untuk setup dan deployment, lihat dokumentasi lengkap:
 - **[AGENTS.md](AGENTS.md)** — AI context file
 
 ### Quick Links
+
 - [Setup untuk Pemula](SETUP-LENGKAP.md)
 - [VPS Deployment](vps_setup.md)
 - [Dokumentasi Teknis](docs/absensi-zkteco-setup.md)
@@ -226,6 +238,7 @@ cp resources/views/layouts/telkom.blade.php resources/views/layouts/smk_xyz.blad
 ```
 
 Layout harus include `theme_image()` untuk favicon:
+
 ```html
 <link rel="icon" type="image/x-icon" href="{{ theme_image('favicon', theme_info('defaults.favicon')) }}">
 ```
@@ -237,6 +250,7 @@ mkdir -p resources/views/components/smk_xyz
 ```
 
 Buat `header.blade.php` dengan menu dari `theme_config('menu')`:
+
 ```html
 @foreach(theme_config('menu', []) as $item)
     @if(isset($item['children']) && count($item['children']) > 0)
@@ -248,6 +262,7 @@ Buat `header.blade.php` dengan menu dari `theme_config('menu')`:
 ```
 
 Logo otomatis benar via `theme_image()`:
+
 ```html
 <img src="{{ theme_image('logo', theme_info('defaults.logo')) }}" alt="{{ theme_config('name') }}">
 ```
@@ -274,6 +289,7 @@ php artisan config:clear && php artisan view:clear && php artisan cache:clear
 ### Step 7: Test
 
 Buka browser dan test:
+
 - [ ] Landing page (`GET /`)
 - [ ] Berita, Pages, Kegiatan, E-Lulus
 - [ ] Header/footer navigation

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Letter;
+use App\Models\LetterActivityLog;
 use App\Models\LetterFormat;
 use App\Models\LetterCounter;
 use App\Services\ContentSanitizer;
@@ -10,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Barryvdh\DomPDF\Facade\Pdf;
 
 use Illuminate\Routing\Controller as BaseController;
@@ -30,6 +32,13 @@ class LetterOutController extends BaseController
 
         // Surat Print Permissions
         $this->middleware('permission:surat.out.print')->only(['print']);
+
+        // Surat Edit / Delete Permissions (fase 2: CRUD penuh surat keluar)
+        $this->middleware('permission:surat.out.edit')->only(['edit', 'update']);
+        $this->middleware('permission:surat.out.delete')->only(['destroy']);
+
+        // Edit nomor surat yang sudah di-generate (permission terpisah & lebih ketat)
+        $this->middleware('permission:surat.out.edit_number')->only(['editNumber', 'updateNumber']);
     }
 
     public function index()
@@ -175,7 +184,9 @@ class LetterOutController extends BaseController
                 'letter_date' => $validated['letter_date'],
                 'recipient' => $validated['recipient'],
                 'subject' => $validated['subject'],
-                'description' => $validated['description'],
+                // 'description' => 'nullable' sehingga key ini TIDAK ada di $validated
+                // bila field dikosongkan. Gunakan null sebagai default.
+                'description' => $validated['description'] ?? null,
                 'created_by' => $user->id,
                 'status' => 'draft' // Changed to draft until uploaded
             ]);
@@ -197,6 +208,184 @@ class LetterOutController extends BaseController
         if ($letter->type !== 'outgoing') abort(404);
         $letter->load('activityLogs.user');
         return view('admin.letters.out.show', compact('letter'));
+    }
+
+    /**
+     * Form edit field NON-NOMOR surat keluar.
+     *
+     * Nomor surat sengaja TIDAK dapat diubah dari sini — nomor punya endpoint
+     * terpisah (`editNumber`/`updateNumber`) dengan permission lebih ketat agar
+     * setiap perubahan nomor tercatat sebagai aksi audit tersendiri.
+     *
+     * Keputusan konservatif: edit diizinkan untuk semua status, tetapi view
+     * menampilkan peringatan bila surat sudah bukan `draft`.
+     */
+    public function edit(Letter $letter)
+    {
+        if ($letter->type !== 'outgoing') abort(404);
+
+        return view('admin.letters.out.edit', compact('letter'));
+    }
+
+    /**
+     * Simpan perubahan field NON-NOMOR (tanggal, kepada, perihal, isi).
+     *
+     * `letter_number` TIDAK disentuh di sini — lihat `updateNumber()`.
+     */
+    public function update(Request $request, Letter $letter)
+    {
+        if ($letter->type !== 'outgoing') abort(404);
+
+        $validated = $request->validate([
+            'letter_date' => ['required', 'date'],
+            'recipient' => ['required', 'string', 'max:255'],
+            'subject' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+        ]);
+
+        $sanitizer = app(ContentSanitizer::class);
+        $validated['subject'] = $sanitizer->sanitizeText($validated['subject']);
+        if (!empty($validated['description'])) {
+            // `description` di form surat keluar adalah teks ringkas / keterangan,
+            // sehingga memakai sanitizer sederhana (selaras dengan store()).
+            $validated['description'] = $sanitizer->sanitizeSimple($validated['description']);
+        }
+
+        // Catat perubahan yang benar-benar terjadi untuk jejak audit.
+        $changes = [];
+        foreach (['letter_date', 'recipient', 'subject', 'description'] as $field) {
+            $newValue = $validated[$field] ?? null;
+            $oldValue = $field === 'letter_date'
+                ? optional($letter->letter_date)->format('Y-m-d')
+                : $letter->{$field};
+
+            if ((string) $oldValue !== (string) $newValue) {
+                $changes[] = $field;
+            }
+        }
+
+        $letter->update([
+            'letter_date' => $validated['letter_date'],
+            'recipient' => $validated['recipient'],
+            'subject' => $validated['subject'],
+            'description' => $validated['description'] ?? null,
+        ]);
+
+        if (!empty($changes)) {
+            LetterActivityLog::create([
+                'letter_id' => $letter->id,
+                'user_id' => Auth::id(),
+                'action' => 'updated',
+                'details' => 'Data surat diperbarui (' . implode(', ', $changes) . ').',
+            ]);
+        }
+
+        return redirect()
+            ->route('admin.letters.out.show', $letter)
+            ->with('success', 'Data surat berhasil diperbarui.');
+    }
+
+    /**
+     * Hapus surat keluar.
+     *
+     * Model `Letter` BELUM memakai SoftDeletes dan fase ini sengaja tidak
+     * menambahkannya. Karena itu dilakukan hard delete dengan pembersihan manual:
+     *   - file scan fisik di disk `public`,
+     *   - baris `letter_activity_logs` terkait.
+     * (FK `letter_activity_logs.letter_id` memakai `cascadeOnDelete`, tetapi
+     * penghapusan eksplisit tetap dilakukan agar tetap benar meski FK dimatikan
+     * pada sebagian driver/database legacy.)
+     */
+    public function destroy(Letter $letter)
+    {
+        if ($letter->type !== 'outgoing') abort(404);
+
+        $letterNumber = $letter->letter_number;
+
+        DB::transaction(function () use ($letter) {
+            if ($letter->file_path) {
+                Storage::disk('public')->delete($letter->file_path);
+            }
+
+            $letter->activityLogs()->delete();
+            $letter->delete();
+        });
+
+        return redirect()
+            ->route('admin.letters.out.index')
+            ->with('success', 'Surat keluar ' . ($letterNumber ?: '#') . ' berhasil dihapus.');
+    }
+
+    /**
+     * Form khusus untuk mengubah nomor surat yang sudah di-generate otomatis.
+     */
+    public function editNumber(Letter $letter)
+    {
+        if ($letter->type !== 'outgoing') abort(404);
+
+        return view('admin.letters.out.edit-number', compact('letter'));
+    }
+
+    /**
+     * Perbarui nomor surat secara manual.
+     *
+     * Aturan penting:
+     *   - `original_letter_number` hanya diisi SEKALI (jejak audit pertama).
+     *   - `sequence_number` TIDAK diubah — nilainya milik counter dan dipakai
+     *     guard "surat terakhir wajib di-upload" di store().
+     *   - Validasi unik memakai Rule::unique (bukan raw SQL) dan di-scope ke
+     *     `type` yang sama agar surat masuk tidak ikut dianggap bentrok.
+     */
+    public function updateNumber(Request $request, Letter $letter)
+    {
+        if ($letter->type !== 'outgoing') abort(404);
+
+        $validated = $request->validate([
+            'letter_number' => [
+                'required',
+                'string',
+                'max:100',
+                Rule::unique('letters', 'letter_number')
+                    ->ignore($letter->id)
+                    ->where(fn ($query) => $query->where('type', $letter->type)),
+            ],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $newNumber = trim($validated['letter_number']);
+        $oldNumber = $letter->letter_number;
+        $reason = trim((string) ($validated['reason'] ?? ''));
+
+        DB::transaction(function () use ($letter, $newNumber, $oldNumber, $reason) {
+            $data = [
+                'letter_number' => $newNumber,
+                'is_number_manual' => true,
+            ];
+
+            // Simpan nomor asli HANYA bila belum pernah disimpan, agar audit
+            // pertama tidak tertimpa pada perubahan nomor berikutnya.
+            if (empty($letter->original_letter_number)) {
+                $data['original_letter_number'] = $oldNumber;
+            }
+
+            // `forceFill()` dipakai karena `is_number_manual` &
+            // `original_letter_number` sengaja tidak berada di `$fillable`
+            // model Letter (model di luar lingkup perubahan fase ini).
+            $letter->forceFill($data)->save();
+
+            LetterActivityLog::create([
+                'letter_id' => $letter->id,
+                'user_id' => Auth::id(),
+                'action' => 'number_edited',
+                'details' => 'Nomor surat diubah dari "' . ($oldNumber ?: '-') . '" menjadi "' . $newNumber . '"'
+                    . ($reason !== '' ? '. Alasan: ' . $reason : '.')
+                    . ' (oleh user #' . Auth::id() . ')',
+            ]);
+        });
+
+        return redirect()
+            ->route('admin.letters.out.show', $letter)
+            ->with('success', 'Nomor surat berhasil diperbarui menjadi ' . $newNumber . '.');
     }
 
     public function print(Letter $letter)

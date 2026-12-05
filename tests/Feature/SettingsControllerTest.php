@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\User;
+use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -19,12 +20,21 @@ class SettingsControllerTest extends TestCase
     {
         parent::setUp();
 
+        // Seed permission agar middleware `permission:settings.*` menemukan
+        // permission yang dimaksud (tanpa seed, Gate can() mengembalikan false → 403).
+        $this->seed(PermissionSeeder::class);
+
         $this->admin = User::factory()->create([
             'email' => 'admin@test.com',
             'password' => Hash::make('password'),
         ]);
         $adminRole = $this->getOrCreateRole('admin');
         $this->admin->syncRoles([$adminRole]);
+        $this->admin->givePermissionTo([
+            'settings.view',
+            'settings.manage',
+            'settings.landing-page',
+        ]);
     }
 
     /** @test */

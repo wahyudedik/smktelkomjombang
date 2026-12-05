@@ -38,7 +38,7 @@ Saat ini theme system **hardcoded untuk 2 tema** (Telkom & MAUDU). Jika ingin me
 **Dua sistem yang bentrok:** Global (`SettingsController` → `site_setting_*` cache) vs Per-Theme (`ThemeSettingController` → `theme_settings` table).
 
 | Layout | Sumber Favicon | Status |
-|--------|---------------|--------|
+| -------- | --------------- | -------- |
 | `layouts/telkom.blade.php` | `$siteSettings['favicon']` → **Global** | ❌ Abaikan per-theme |
 | `layouts/maudu.blade.php` | `$siteSettings['favicon']` → fallback `theme_config('favicon')` | ⚠️ Ada fallback |
 | `layouts/app.blade.php` (Dashboard) | `cache('site_setting_favicon')` → **Global** | ❌ Selalu global |
@@ -62,7 +62,7 @@ function theme_view(string $telkom, string $maudu): string
 **Dipanggil di 4 controllers (9 tempat):**
 
 | Controller | Line | Panggilan |
-|-----------|------|-----------|
+| ----------- | ------ | ----------- |
 | [`BeritaController`](app/Http/Controllers/BeritaController.php:178) | 178 | `theme_view('berita.public.index', 'berita.maudu.index')` |
 | [`BeritaController`](app/Http/Controllers/BeritaController.php:192) | 192 | `theme_view('berita.public.show', 'berita.maudu.show')` |
 | [`PageController`](app/Http/Controllers/PageController.php:475) | 475 | `theme_view('pages.public.index-telkom', 'pages.public.index-maudu')` |
@@ -98,7 +98,7 @@ public function maudu() { return view('maudu', $this->buildData()); }
 ### 4. View Naming Tidak Konsisten
 
 | Pattern | Contoh | Status |
-|---------|--------|--------|
+| --------- | -------- | -------- |
 | `{theme}/file.blade.php` | `berita/maudu/index.blade.php` | ✅ Konsisten |
 | `file-{theme}.blade.php` | `pages/public/index-maudu.blade.php` | ⚠️ Beda pattern |
 | `file.blade.php` (default) | `berita/public/index.blade.php` | ❌ Tanpa suffix |
@@ -368,11 +368,13 @@ public function maudu()
 #### 4.1 [`BeritaController`](app/Http/Controllers/BeritaController.php)
 
 **Sebelum:**
+
 ```php
 return view(theme_view('berita.public.index', 'berita.maudu.index'), compact('beritas', 'featured'));
 ```
 
 **Sesudah:**
+
 ```php
 return view(theme_view('berita.public.index'), compact('beritas', 'featured'));
 ```
@@ -388,6 +390,7 @@ berita/maudu/show.blade.php        → berita/public/show-maudu.blade.php
 ```
 
 **Opsi B — Pakai override eksplisit:**
+
 ```php
 return view(theme_view('berita.public.index', [
     'maudu' => 'berita.maudu.index',
@@ -399,7 +402,7 @@ return view(theme_view('berita.public.index', [
 #### 4.2 Semua Controller — Update Calls
 
 | Controller | Sebelum | Sesudah (Opsi A) |
-|-----------|---------|-------------------|
+| ----------- | --------- | ------------------- |
 | `BeritaController:178` | `theme_view('berita.public.index', 'berita.maudu.index')` | `theme_view('berita.public.index')` |
 | `BeritaController:192` | `theme_view('berita.public.show', 'berita.maudu.show')` | `theme_view('berita.public.show')` |
 | `PageController:475` | `theme_view('pages.public.index-telkom', 'pages.public.index-maudu')` | `theme_view('pages.public.index')` |
@@ -452,7 +455,7 @@ resources/views/
 #### 5.2 File yang Perlu Direname/Rename
 
 | Sebelum | Sesudah | Alasan |
-|---------|---------|--------|
+| --------- | --------- | -------- |
 | `berita/maudu/index.blade.php` | `berita/public/index-maudu.blade.php` | Konsisten pattern `{base}-{theme}` |
 | `berita/maudu/show.blade.php` | `berita/public/show-maudu.blade.php` | Konsisten pattern `{base}-{theme}` |
 | `pages/public/index-telkom.blade.php` | `pages/public/index.blade.php` | Default view = Telkom, tidak perlu suffix |
@@ -474,12 +477,14 @@ resources/views/
 #### 6.1 [`layouts/telkom.blade.php`](resources/views/layouts/telkom.blade.php)
 
 **Sebelum (hardcoded):**
+
 ```html
 <link rel="icon" type="image/x-icon" href="{{ asset('assets_telkom/assets/images/fav.png') }}">
 <link rel="stylesheet" href="{{ asset('assets_telkom/assets/css/bootstrap.min.css') }}">
 ```
 
 **Sesudah (dynamic via theme_info):**
+
 ```html
 <link rel="icon" type="image/x-icon" href="{{ asset(theme_info('assets_path') . '/assets/images/fav.png') }}">
 <link rel="stylesheet" href="{{ asset(theme_info('assets_path') . '/assets/css/bootstrap.min.css') }}">
@@ -490,6 +495,7 @@ resources/views/
 #### 6.2 Rekomendasi
 
 Pertahankan layout hardcoded per tema karena:
+
 - Setiap tema punya CSS framework berbeda (Telkom = custom, MAUDU = Bootstrap)
 - Struktur HTML head berbeda
 - Component loading berbeda
@@ -502,7 +508,9 @@ Pertahankan layout hardcoded per tema karena:
 
 **Tujuan:** Semua layout (dashboard, auth, landing) tampilkan favicon/logo yang benar sesuai tema aktif.
 
-#### 6b.1 Helper `theme_image()` — 4-Tier Resolution
+#### 6b.1 Helper `theme_image()` — 3-Tier Resolution
+
+> ⚠️ **Koreksi (2026-12-05):** blok kode di bawah adalah **rencana awal** yang masih memuat tier `cache("site_setting_{key}")`. Tier itu **sudah dihapus** dari [`app/Helpers/ThemeHelper.php`](app/Helpers/ThemeHelper.php). Implementasi final hanya **3 tier**: per-theme DB `theme_settings` → `config/themes/{theme}.php` → `defaults` di [`config/themes.php`](config/themes.php) → hardcoded fallback parameter.
 
 ```php
 /**
@@ -801,7 +809,7 @@ flowchart TD
 ### File yang Diubah
 
 | # | File | Perubahan |
-|---|------|-----------|
+| --- | ------ | ----------- |
 | 1 | `app/Helpers/ThemeHelper.php` | Refactor `theme_view()`, tambah `theme_info()`, `theme_image()`, `is_theme()`, `resolve_theme_url()`, `available_themes()` |
 | 2 | `app/Http/Controllers/LandingController.php` | Refactor `index()` jadi generik |
 | 3 | `app/Http/Controllers/BeritaController.php` | Simplify `theme_view()` calls (hapus 2nd param) |
@@ -820,7 +828,7 @@ flowchart TD
 ### File yang Direname (Reorganisasi)
 
 | # | Sebelum | Sesudah |
-|---|---------|---------|
+| --- | --------- | --------- |
 | 1 | `berita/maudu/index.blade.php` | `berita/public/index-maudu.blade.php` |
 | 2 | `berita/maudu/show.blade.php` | `berita/public/show-maudu.blade.php` |
 | 3 | `pages/public/index-telkom.blade.php` | `pages/public/index.blade.php` |
@@ -976,9 +984,9 @@ php artisan serve
 
 5. **Cache Strategy** — Setelah refactor, pastikan clear `theme_settings_{theme}` cache saat menambah tema baru.
 
-6. **Favicon/Logo Resolution** — `theme_image()` helper resolve dengan 4-tier fallback: per-theme DB → global site setting → theme registry default → hardcoded. Semua layout (dashboard, auth, landing) pakai helper ini.
+6. **Favicon/Logo Resolution** — `theme_image()` helper resolve dengan **3-tier** fallback (revisi 2026-12-05): per-theme DB `theme_settings` → `config/themes/{theme}.php` → default registry `config/themes.php` → hardcoded. Tier global `cache('site_setting_*')` **sudah dihapus**. Semua layout (dashboard, auth, landing) pakai helper ini.
 
-7. **Backward Compat — Global Settings** — `SettingsController` tetap bisa upload favicon/logo global (untuk fallback). `ThemeSettingController` upload per-theme (untuk override). Prioritas: per-theme > global.
+7. **Backward Compat — Global Settings** — (revisi 2026-12-05) Upload favicon/logo global di `SettingsController` **tidak lagi** menjadi tier fallback `theme_image()`; data branding per tema dikelola lewat `ThemeSettingController` (`theme_settings`). Favicon/logo otomatis benar di landing page, dashboard, dan halaman login sesuai tema aktif.
 
 8. **Testing Checklist** — Untuk setiap tema baru, test:
    - [ ] Landing page (`GET /`)

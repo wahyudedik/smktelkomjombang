@@ -4,12 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Calon;
 use App\Models\Pemilih;
-use App\Models\Voting;
 use App\Models\Siswa;
 use App\Models\OsisElection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
@@ -19,9 +17,21 @@ use App\Exports\CalonExport;
 use App\Imports\PemilihImport;
 use App\Exports\PemilihExport;
 use Barryvdh\DomPDF\Facade\Pdf;
+use App\Services\Osis\OsisCalonService;
+use App\Services\Osis\OsisPemilihService;
+use App\Services\Osis\OsisResultService;
+use App\Services\Osis\OsisVotingService;
 
 class OSISController extends Controller
 {
+    public function __construct(
+        private readonly OsisVotingService $votingService,
+        private readonly OsisResultService $resultService,
+        private readonly OsisCalonService $calonService,
+        private readonly OsisPemilihService $pemilihService,
+    ) {
+    }
+
     /**
      * Display OSIS dashboard.
      */
@@ -29,24 +39,15 @@ class OSISController extends Controller
     {
         // Cache stats for 2 minutes (voting data changes frequently)
         $stats = cache()->remember('osis_dashboard_stats', 120, function () {
-            return [
-                'total_calon' => Calon::active()->count(),
-                'total_pemilih' => Pemilih::active()->count(),
-                'total_votes' => Voting::valid()->count(),
-                'voting_percentage' => $this->getVotingPercentage(),
-            ];
+            return $this->resultService->dashboardStats();
         });
 
         // Don't cache calons and votes - needs to be fresh
-        $calons = Calon::active()->ordered()->withCount('votings')->get();
-        $recentVotes = Voting::with(['calon', 'pemilih'])
-            ->valid()
-            ->latest()
-            ->limit(10)
-            ->get();
+        $calons = $this->resultService->candidateVoteCounts();
+        $recentVotes = $this->resultService->recentVotes(10);
 
         // Active election for status badge (fallback: latest election)
-        $election = OsisElection::active()->first() ?? OsisElection::query()->latest()->first();
+        $election = $this->resultService->currentOrLatestElection();
         $electionStatus = $election?->status;
 
         return view('osis.index', compact('stats', 'calons', 'recentVotes', 'electionStatus'));
@@ -57,32 +58,7 @@ class OSISController extends Controller
      */
     public function calonIndex(Request $request)
     {
-        $query = Calon::query();
-
-        // Filter by status (lebih robust: check filled)
-        if ($request->filled('status')) {
-            if ($request->status === 'active') {
-                $query->where('is_active', true);
-            } elseif ($request->status === 'inactive') {
-                $query->where('is_active', false);
-            }
-        }
-
-        // Filter by pencalonan type (lebih robust: check filled)
-        if ($request->filled('jenis_pencalonan')) {
-            $query->where('jenis_pencalonan', $request->jenis_pencalonan);
-        }
-
-        // Search by name (lebih robust: check filled dan trim)
-        if ($request->filled('search')) {
-            $search = trim($request->search);
-            if ($search !== '') {
-                $query->where(function ($q) use ($search) {
-                    $q->where('nama_ketua', 'like', '%' . $search . '%')
-                        ->orWhere('nama_wakil', 'like', '%' . $search . '%');
-                });
-            }
-        }
+        $query = $this->calonService->filteredIndexQuery($request);
 
         $calons = $query->withCount('votings')->paginate(15)->withQueryString(); // Preserve query string saat pagination
         $pencalonanTypes = ['ketua', 'wakil', 'pasangan'];
@@ -96,21 +72,10 @@ class OSISController extends Controller
     public function createCalon()
     {
         // Get active students for dropdown (cached for 5 minutes)
-        $siswas = cache()->remember('active_siswas_dropdown', 300, function () {
-            return \App\Models\Siswa::where('status', 'aktif')
-                ->orderBy('nama_lengkap')
-                ->get(['id', 'nama_lengkap', 'nis', 'kelas', 'email', 'jenis_kelamin']);
-        });
+        $siswas = $this->calonService->activeStudentsForDropdown();
 
         // Get unique classes for dropdown (cached for 10 minutes)
-        $kelas = cache()->remember('active_siswa_kelas', 600, function () {
-            return \App\Models\Siswa::where('status', 'aktif')
-                ->whereNotNull('kelas')
-                ->distinct()
-                ->pluck('kelas')
-                ->sort()
-                ->values();
-        });
+        $kelas = $this->calonService->activeStudentClasses();
 
         // Catatan: guru TIDAK menjadi calon OSIS (keputusan pengguna:
         // "masak guru mau jadi ketua OSIS"). Form calon hanya 2 mode sumber —
@@ -190,21 +155,10 @@ class OSISController extends Controller
     public function editCalon(Calon $calon)
     {
         // Get active students for dropdown (cached for 5 minutes)
-        $siswas = cache()->remember('active_siswas_dropdown', 300, function () {
-            return \App\Models\Siswa::where('status', 'aktif')
-                ->orderBy('nama_lengkap')
-                ->get(['id', 'nama_lengkap', 'nis', 'kelas', 'email', 'jenis_kelamin']);
-        });
+        $siswas = $this->calonService->activeStudentsForDropdown();
 
         // Get unique classes for dropdown (cached for 10 minutes)
-        $kelas = cache()->remember('active_siswa_kelas', 600, function () {
-            return \App\Models\Siswa::where('status', 'aktif')
-                ->whereNotNull('kelas')
-                ->distinct()
-                ->pluck('kelas')
-                ->sort()
-                ->values();
-        });
+        $kelas = $this->calonService->activeStudentClasses();
 
         // Catatan: guru TIDAK menjadi calon OSIS — form edit calon hanya 2 mode
         // sumber (Siswa/Manual), tanpa dropdown guru (sinkron dengan createCalon).
@@ -298,33 +252,10 @@ class OSISController extends Controller
      */
     public function pemilihIndex(Request $request)
     {
-        $query = Pemilih::query();
-
-        // Filter by status
-        if ($request->has('status') && $request->status !== '') {
-            if ($request->status === 'sudah_memilih') {
-                $query->sudahMemilih();
-            } elseif ($request->status === 'belum_memilih') {
-                $query->belumMemilih();
-            }
-        }
-
-        // Filter by class
-        if ($request->has('kelas') && $request->kelas !== '') {
-            $query->kelas($request->kelas);
-        }
-
-        // Search by name or NIS
-        if ($request->has('search') && $request->search !== '') {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('nama', 'like', '%' . $search . '%')
-                    ->orWhere('nis', 'like', '%' . $search . '%');
-            });
-        }
+        $query = $this->pemilihService->filteredIndexQuery($request);
 
         $pemilihs = $query->orderBy('nama')->paginate(15);
-        $kelas = $this->getAvailableClasses();
+        $kelas = $this->pemilihService->availableClasses();
 
         return view('osis.pemilih.index', compact('pemilihs', 'kelas'));
     }
@@ -334,7 +265,7 @@ class OSISController extends Controller
      */
     public function createPemilih()
     {
-        $kelas = $this->getAvailableClasses();
+        $kelas = $this->pemilihService->availableClasses();
         return view('osis.pemilih.create', compact('kelas'));
     }
 
@@ -411,7 +342,7 @@ class OSISController extends Controller
      */
     public function editPemilih(Pemilih $pemilih)
     {
-        $kelas = $this->getAvailableClasses();
+        $kelas = $this->pemilihService->availableClasses();
         return view('osis.pemilih.edit', compact('pemilih', 'kelas'));
     }
 
@@ -488,37 +419,6 @@ class OSISController extends Controller
     }
 
     /**
-     * Gate `pemilihs.is_active` untuk jalur vote SISWA login.
-     *
-     * Tabel `siswas` tidak punya kolom `is_active` — penanda "siswa aktif sebagai
-     * pemilih" ada di record `pemilihs` (user_type siswa, dibuat admin via
-     * generate/import pemilih). Jika record pemilih terkait ADA dan sudah
-     * dinonaktifkan admin → siswa ditolak vote (konsisten dengan voting publik
-     * di PublicOsisController yang menegakkan pemilihs.is_active).
-     *
-     * Return null jika siswa TIDAK punya record pemilih (jalur siswa tetap
-     * diperbolehkan vote via siswa_id — semantik lama tidak berubah).
-     *
-     * @return string|null Pesan error jika ditolak, null jika lolos gate.
-     */
-    private function siswaPemilihInactiveError(Siswa $siswa): ?string
-    {
-        // Konsisten dengan sinkronisasi marker di processVote():
-        // user_type 'siswa' ATAU null (legacy record tanpa user_type).
-        $pemilih = Pemilih::where('user_id', $siswa->user_id)
-            ->where(function ($query) {
-                $query->where('user_type', 'siswa')->orWhereNull('user_type');
-            })
-            ->first();
-
-        if ($pemilih && !$pemilih->is_active) {
-            return 'Akun Anda tidak aktif sebagai pemilih. Hubungi admin sekolah untuk mengaktifkan kembali akun Anda.';
-        }
-
-        return null;
-    }
-
-    /**
      * Display voting interface.
      */
     public function voting()
@@ -535,7 +435,7 @@ class OSISController extends Controller
 
         if ($isGuru) {
             // Resolve guru voter record
-            $pemilihData = Pemilih::where('user_id', $user->id)->where('user_type', 'guru')->first();
+            $pemilihData = $this->votingService->resolveGuruPemilih($user->id);
             if (!$pemilihData) {
                 return redirect()->route('admin.dashboard')
                     ->with('error', 'Data pemilih guru belum tersedia. Hubungi admin untuk generate data pemilih.');
@@ -561,7 +461,7 @@ class OSISController extends Controller
             }
             // Gate pemilihs.is_active (konsisten dengan processVote()): siswa
             // dengan record pemilih non-aktif tidak boleh mengakses form voting.
-            $inactiveError = $this->siswaPemilihInactiveError($siswa);
+            $inactiveError = $this->votingService->siswaPemilihInactiveError($siswa);
             if ($inactiveError !== null) {
                 return redirect()->route('admin.dashboard')->with('error', $inactiveError);
             }
@@ -596,23 +496,11 @@ class OSISController extends Controller
         // NOTE: calons table has NO election_id column (schema is global, not per-election).
         // Ballot must show ALL active calons (incl. those with zero votes in this election),
         // so query Calon directly instead of $election->candidates() (resolves via votes pivot).
-        $showAll = true;
-        $genderLabel = null;
-
-        if ($isGuru) {
-            $calons = Calon::active()->ordered()->get();
-        } else {
-            $gender = $pemilihData?->jenis_kelamin;
-
-            if ($gender === 'L' || $gender === 'P') {
-                $calons = Calon::active()->ordered()->byGender($gender)->get();
-                $showAll = false;
-                $genderLabel = $gender === 'L' ? 'Laki-laki' : 'Perempuan';
-            } else {
-                // Fallback aman: tampilkan semua kandidat aktif (jangan blokir voting)
-                $calons = Calon::active()->ordered()->get();
-            }
-        }
+        [
+            'calons' => $calons,
+            'showAll' => $showAll,
+            'genderLabel' => $genderLabel,
+        ] = $this->calonService->ballotCandidates($isGuru, $pemilihData?->jenis_kelamin);
 
         // $siswa: Siswa object (siswa — dijamin non-null via guard di atas) atau
         // Pemilih object (guru) — kept for view compatibility
@@ -683,7 +571,7 @@ class OSISController extends Controller
                 ->all();
 
             // Resolve guru voter record (user_type='guru')
-            $pemilih = Pemilih::where('user_id', $user->id)->where('user_type', 'guru')->first();
+            $pemilih = $this->votingService->resolveGuruPemilih($user->id);
             if (!$pemilih) {
                 // Pesan jelas: jangan auto-generate pemilih (implikasi anti-fraud);
                 // serahkan ke admin lewat generatePemilihFromUsers().
@@ -724,7 +612,7 @@ class OSISController extends Controller
 
             // Gate pemilihs.is_active (konsisten dengan voting publik): siswa
             // dengan record pemilih non-aktif TIDAK boleh vote via login.
-            $inactiveError = $this->siswaPemilihInactiveError($siswa);
+            $inactiveError = $this->votingService->siswaPemilihInactiveError($siswa);
             if ($inactiveError !== null) {
                 return redirect()->route('admin.dashboard')->with('error', $inactiveError);
             }
@@ -761,50 +649,13 @@ class OSISController extends Controller
             // dalam SATU transaksi + lockForUpdate (pola double-check yang sudah ada).
             $voteCount = count($calonIds);
 
-            $voteRecorded = DB::transaction(function () use ($request, $pemilih, $calonIds, $election) {
-                // Lock the pemilih row so concurrent requests queue up instead of racing
-                $lockedPemilih = Pemilih::whereKey($pemilih->id)->lockForUpdate()->first();
-
-                // Double-check inside the transaction (another request may have
-                // voted first / pemilih dinonaktifkan) — pola yang sama dengan
-                // PublicOsisController (lock + is_active + hasVoted).
-                if (!$lockedPemilih || !$lockedPemilih->is_active || $lockedPemilih->hasVoted()) {
-                    return false;
-                }
-
-                // Also check for an existing valid voting record (belt & suspenders)
-                $alreadyVoted = Voting::where('pemilih_id', $lockedPemilih->id)
-                    ->where('election_id', $election->id)
-                    ->where('is_valid', true)
-                    ->exists();
-
-                if ($alreadyVoted) {
-                    // Sync the pemilih flag if it diverged from the voting table
-                    $lockedPemilih->markAsVoted($request->ip(), $request->userAgent());
-                    return false;
-                }
-
-                // Insert N baris voting (1 atau 2) — masing-masing dengan calon BERBEDA,
-                // pemilih_id + election_id sama, waktu/ip/user-agent/is_valid lengkap
-                foreach ($calonIds as $calonId) {
-                    Voting::create([
-                        'calon_id' => $calonId,
-                        'pemilih_id' => $lockedPemilih->id,
-                        'siswa_id' => null,
-                        'election_id' => $election->id,
-                        'waktu_voting' => now(),
-                        'ip_address' => $request->ip(),
-                        'user_agent' => $request->userAgent(),
-                        'is_valid' => true,
-                    ]);
-                }
-
-                // Mark pemilih as voted (sets status = 'sudah_memilih') — guru dianggap
-                // sudah memilih setelah submit, berapa pun jumlah pilihan (1 atau 2)
-                $lockedPemilih->markAsVoted($request->ip(), $request->userAgent());
-
-                return true;
-            });
+            $voteRecorded = $this->votingService->recordGuruVotes(
+                $pemilih,
+                $calonIds,
+                $election,
+                $request->ip(),
+                $request->userAgent()
+            );
         } else {
             // Siswa voting path — SEMANTIK TIDAK BERUBAH (satu calon_id, satu baris Voting)
             $calon = Calon::findOrFail($request->calon_id);
@@ -825,55 +676,13 @@ class OSISController extends Controller
             // double-check pattern (lockForUpdate) to prevent concurrent double-votes,
             // and update BOTH vote markers (siswas.has_voted_osis + pemilihs.status)
             // atomically so the dual-tracking state never diverges.
-            $voteRecorded = DB::transaction(function () use ($request, $siswa, $calon, $election) {
-                // Lock the siswa row so concurrent requests queue up instead of racing
-                $lockedSiswa = Siswa::whereKey($siswa->id)->lockForUpdate()->first();
-
-                // Double-check inside the transaction (another request may have voted first)
-                if (!$lockedSiswa || $lockedSiswa->hasVotedOsis()) {
-                    return false;
-                }
-
-                // Also check for an existing valid voting record (belt & suspenders)
-                $alreadyVoted = Voting::where('siswa_id', $lockedSiswa->id)
-                    ->where('election_id', $election->id)
-                    ->where('is_valid', true)
-                    ->exists();
-
-                if ($alreadyVoted) {
-                    // Sync the siswa flag if it diverged from the voting table
-                    $lockedSiswa->markAsVoted($request->ip(), $request->userAgent());
-                    return false;
-                }
-
-                // Create vote record (pemilih_id is nullable; vote tracked via siswa_id)
-                Voting::create([
-                    'calon_id' => $calon->id,
-                    'pemilih_id' => null,
-                    'siswa_id' => $lockedSiswa->id,
-                    'election_id' => $election->id,
-                    'waktu_voting' => now(),
-                    'ip_address' => $request->ip(),
-                    'user_agent' => $request->userAgent(),
-                    'is_valid' => true,
-                ]);
-
-                // Marker 1: mark siswa as voted
-                $lockedSiswa->markAsVoted($request->ip(), $request->userAgent());
-
-                // Marker 2: mark related pemilih record as sudah_memilih (if any exists)
-                Pemilih::where('user_id', $lockedSiswa->user_id)
-                    ->where(function ($query) {
-                        $query->where('user_type', 'siswa')->orWhereNull('user_type');
-                    })
-                    ->where('status', '!=', 'sudah_memilih')
-                    ->get()
-                    ->each(function (Pemilih $pemilih) use ($request) {
-                        $pemilih->markAsVoted($request->ip(), $request->userAgent());
-                    });
-
-                return true;
-            });
+            $voteRecorded = $this->votingService->recordSiswaVote(
+                $siswa,
+                $calon,
+                $election,
+                $request->ip(),
+                $request->userAgent()
+            );
 
             $voteCount = 1;
         }
@@ -917,13 +726,15 @@ class OSISController extends Controller
     public function results()
     {
         // Election aktif, atau election terakhir sebagai fallback (pola index())
-        $election = OsisElection::active()->first() ?? OsisElection::query()->latest()->first();
+        $election = $this->resultService->currentOrLatestElection();
 
         // Ringkasan partisipasi anonim — SELALU dihitung & ditampilkan
         // (tidak membocorkan perolehan per calon, aman untuk mode tersembunyi)
-        $totalPemilih = Pemilih::active()->count();
-        $sudahMemilih = Pemilih::sudahMemilih()->count();
-        $belumMemilih = Pemilih::belumMemilih()->count();
+        [
+            'totalPemilih' => $totalPemilih,
+            'sudahMemilih' => $sudahMemilih,
+            'belumMemilih' => $belumMemilih,
+        ] = $this->resultService->participationSummary();
 
         $resultsHidden = false;
         $calons = collect();
@@ -937,17 +748,12 @@ class OSISController extends Controller
             if ($resultsHidden) {
                 // Total vote tetap dihitung per-election untuk persentase partisipasi,
                 // tapi TANPA rincian per calon
-                $totalVotes = Voting::where('election_id', $election->id)->valid()->count();
+                $totalVotes = $this->resultService->countValidVotesForElection($election);
             } else {
                 ['results' => $calons, 'totalVoted' => $totalVotes] =
-                    $this->buildVotingResultsForElection($election);
+                    $this->resultService->buildResultsForElection($election);
 
-                $recentVotes = Voting::with(['calon', 'pemilih'])
-                    ->where('election_id', $election->id)
-                    ->valid()
-                    ->latest()
-                    ->limit(5)
-                    ->get();
+                $recentVotes = $this->resultService->recentVotesForElection($election, 5);
             }
         }
 
@@ -997,63 +803,12 @@ class OSISController extends Controller
      */
     public function analytics()
     {
-        $stats = [
-            'total_calon' => Calon::active()->count(),
-            'total_pemilih' => Pemilih::active()->count(),
-            'total_votes' => Voting::valid()->count(),
-            'voting_percentage' => $this->getVotingPercentage(),
-        ];
+        $stats = $this->resultService->dashboardStats();
 
-        $calons = Calon::active()->ordered()->withCount('votings')->get();
-        $recentVotes = Voting::with(['calon', 'pemilih'])
-            ->valid()
-            ->latest()
-            ->limit(10)
-            ->get();
+        $calons = $this->resultService->candidateVoteCounts();
+        $recentVotes = $this->resultService->recentVotes(10);
 
         return view('osis.analytics', compact('stats', 'calons', 'recentVotes'));
-    }
-
-    /**
-     * Get available classes.
-     */
-    private function getAvailableClasses()
-    {
-        return [
-            'X IPA 1',
-            'X IPA 2',
-            'X IPA 3',
-            'X IPS 1',
-            'X IPS 2',
-            'X IPS 3',
-            'XI IPA 1',
-            'XI IPA 2',
-            'XI IPA 3',
-            'XI IPS 1',
-            'XI IPS 2',
-            'XI IPS 3',
-            'XII IPA 1',
-            'XII IPA 2',
-            'XII IPA 3',
-            'XII IPS 1',
-            'XII IPS 2',
-            'XII IPS 3',
-        ];
-    }
-
-    /**
-     * Get voting percentage.
-     */
-    private function getVotingPercentage(): float
-    {
-        $totalPemilih = Pemilih::active()->count();
-        $totalVotes = Voting::valid()->count();
-
-        if ($totalPemilih === 0) {
-            return 0;
-        }
-
-        return round(($totalVotes / $totalPemilih) * 100, 2);
     }
 
     /**
@@ -1235,22 +990,7 @@ class OSISController extends Controller
      */
     public function exportCalon(Request $request)
     {
-        $query = Calon::withCount('votings');
-
-        // Apply filters
-        if ($request->has('status') && $request->status !== '') {
-            if ($request->status === 'aktif') {
-                $query->where('is_active', true);
-            } elseif ($request->status === 'tidak_aktif') {
-                $query->where('is_active', false);
-            }
-        }
-
-        if ($request->has('jenis_pencalonan') && $request->jenis_pencalonan !== '') {
-            $query->where('jenis_pencalonan', $request->jenis_pencalonan);
-        }
-
-        $calons = $query->get();
+        $calons = $this->calonService->exportQuery($request)->get();
 
         return Excel::download(new CalonExport($calons), 'calon-osis-' . date('Y-m-d') . '.xlsx');
     }
@@ -1262,85 +1002,7 @@ class OSISController extends Controller
     public function generatePemilihFromUsers()
     {
         try {
-            $createdCount = 0;
-            $updatedCount = 0;
-
-            // Import from Siswa
-            $siswas = Siswa::with('user')->get();
-            foreach ($siswas as $siswa) {
-                if ($siswa->user) {
-                    $existingPemilih = Pemilih::where('user_id', $siswa->user->id)->first();
-
-                    if (!$existingPemilih) {
-                        Pemilih::create([
-                            'user_id' => $siswa->user->id,
-                            'user_type' => 'siswa', // Keep user_type in pemilihs table for tracking
-                            'nama' => $siswa->nama_lengkap,
-                            'nis' => $siswa->nis,
-                            'nisn' => $siswa->nisn,
-                            'kelas' => $siswa->kelas,
-                            'jenis_kelamin' => $siswa->jenis_kelamin,
-                            'email' => $siswa->email,
-                            'nomor_hp' => $siswa->no_telepon,
-                            'alamat' => $siswa->alamat,
-                            'status' => 'belum_memilih',
-                            'is_active' => true,
-                        ]);
-                        $createdCount++;
-                    } else {
-                        // Update existing pemilih data
-                        $existingPemilih->update([
-                            'nama' => $siswa->nama_lengkap,
-                            'nis' => $siswa->nis,
-                            'nisn' => $siswa->nisn,
-                            'kelas' => $siswa->kelas,
-                            'jenis_kelamin' => $siswa->jenis_kelamin,
-                            'email' => $siswa->email,
-                            'nomor_hp' => $siswa->no_telepon,
-                            'alamat' => $siswa->alamat,
-                        ]);
-                        $updatedCount++;
-                    }
-                }
-            }
-
-            // Import from Guru
-            $gurus = \App\Models\Guru::with('user')->get();
-            foreach ($gurus as $guru) {
-                if ($guru->user) {
-                    $existingPemilih = Pemilih::where('user_id', $guru->user->id)->first();
-
-                    if (!$existingPemilih) {
-                        Pemilih::create([
-                            'user_id' => $guru->user->id,
-                            'user_type' => 'guru', // Keep user_type in pemilihs table for tracking
-                            'nama' => $guru->nama_lengkap,
-                            'nis' => $guru->nip, // Guru menggunakan NIP sebagai identifier
-                            'nisn' => null,
-                            'kelas' => 'Guru', // Guru tidak punya kelas, set default
-                            'jenis_kelamin' => $guru->jenis_kelamin,
-                            'email' => $guru->email,
-                            'nomor_hp' => $guru->no_telepon,
-                            'alamat' => $guru->alamat,
-                            'status' => 'belum_memilih',
-                            'is_active' => true,
-                        ]);
-                        $createdCount++;
-                    } else {
-                        // Update existing pemilih data
-                        $existingPemilih->update([
-                            'nama' => $guru->nama_lengkap,
-                            'nis' => $guru->nip,
-                            'kelas' => 'Guru',
-                            'jenis_kelamin' => $guru->jenis_kelamin,
-                            'email' => $guru->email,
-                            'nomor_hp' => $guru->no_telepon,
-                            'alamat' => $guru->alamat,
-                        ]);
-                        $updatedCount++;
-                    }
-                }
-            }
+            ['created' => $createdCount, 'updated' => $updatedCount] = $this->pemilihService->syncFromUsers();
 
             cache()->forget('osis_dashboard_stats');
 
@@ -1558,60 +1220,9 @@ class OSISController extends Controller
      */
     public function exportPemilih(Request $request)
     {
-        $query = Pemilih::with('user');
-
-        // Apply filters
-        if ($request->has('status') && $request->status !== '') {
-            $query->where('status', $request->status);
-        }
-
-        if ($request->has('user_type') && $request->user_type !== '') {
-            $query->where('user_type', $request->user_type);
-        }
-
-        if ($request->has('has_voted') && $request->has_voted !== '') {
-            $hasVoted = $request->has_voted === '1' || $request->has_voted === 'yes';
-            $query->where('status', $hasVoted ? 'sudah_memilih' : 'belum_memilih');
-        }
-
-        $pemilihs = $query->get();
+        $pemilihs = $this->pemilihService->exportQuery($request)->get();
 
         return Excel::download(new PemilihExport($pemilihs), 'pemilih-osis-' . date('Y-m-d') . '.xlsx');
-    }
-
-    /**
-     * Build election-scoped voting results for the export endpoints.
-     *
-     * NOTE: calons & pemilihs tables have NO election_id column (calons schema is
-     * global, not per-election). Votes are linked to elections via votings.election_id:
-     *  - Per-candidate totals → constrain Calon's votings relation by election_id + valid
-     *  - Total voters        → Pemilih::active() (consistent with results())
-     *  - Total votes         → Voting for this election (valid only)
-     *
-     * @return array{results: \Illuminate\Support\Collection, totalVoters: int, totalVoted: int, votePercentage: float}
-     */
-    private function buildVotingResultsForElection(OsisElection $election): array
-    {
-        $electionId = $election->id;
-
-        $results = Calon::active()
-            ->ordered()
-            ->withCount(['votings' => function ($query) use ($electionId) {
-                $query->where('election_id', $electionId)->valid();
-            }])
-            ->orderByDesc('votings_count')
-            ->get();
-
-        $totalVoters = Pemilih::active()->count();
-        $totalVoted = Voting::where('election_id', $electionId)->valid()->count();
-        $votePercentage = $totalVoters > 0 ? round(($totalVoted / $totalVoters) * 100, 2) : 0;
-
-        return [
-            'results' => $results,
-            'totalVoters' => $totalVoters,
-            'totalVoted' => $totalVoted,
-            'votePercentage' => $votePercentage,
-        ];
     }
 
     /**
@@ -1623,7 +1234,7 @@ class OSISController extends Controller
         $election = OsisElection::findOrFail($request->election_id ?? OsisElection::active()->value('id'));
 
         ['results' => $results, 'totalVoters' => $totalVoters, 'totalVoted' => $totalVoted, 'votePercentage' => $votePercentage] =
-            $this->buildVotingResultsForElection($election);
+            $this->resultService->buildResultsForElection($election);
 
         $pdf = Pdf::loadView('osis.voting-results-pdf', compact('election', 'results', 'totalVoters', 'totalVoted', 'votePercentage'));
         $pdf->setPaper('a4', 'portrait');
@@ -1640,7 +1251,7 @@ class OSISController extends Controller
         $election = OsisElection::findOrFail($request->election_id ?? OsisElection::active()->value('id'));
 
         ['results' => $results, 'totalVoters' => $totalVoters, 'totalVoted' => $totalVoted, 'votePercentage' => $votePercentage] =
-            $this->buildVotingResultsForElection($election);
+            $this->resultService->buildResultsForElection($election);
 
         return response()->json([
             'success' => true,
@@ -1682,7 +1293,7 @@ class OSISController extends Controller
         $election = OsisElection::findOrFail($request->election_id ?? OsisElection::active()->value('id'));
 
         ['results' => $results, 'totalVoters' => $totalVoters, 'totalVoted' => $totalVoted, 'votePercentage' => $votePercentage] =
-            $this->buildVotingResultsForElection($election);
+            $this->resultService->buildResultsForElection($election);
 
         $xml = new \SimpleXMLElement('<voting_results/>');
         $xml->addAttribute('exported_at', now()->toIso8601String());

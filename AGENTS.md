@@ -2,7 +2,7 @@
 
 > File ini membantu AI assistant memahami project ini saat memulai chat baru atau pindah ke chat baru.
 > Mirip dengan `CLAUDE.md`, `.cursorrules`, atau `copilot-instructions.md`.
-> Diperbarui: 2026-10-22
+> Diperbarui: 2026-12-05
 
 ---
 
@@ -16,7 +16,7 @@ Project ini mengelola: landing page, data siswa/guru, absensi, OSIS voting, sarp
 ## 🛠 Tech Stack
 
 | Layer | Teknologi |
-|-------|-----------| 
+| ------- | ----------- |
 | Framework | Laravel 12 |
 | PHP | ≥ 8.2 |
 | Database | MySQL (`telkom_db`) |
@@ -34,7 +34,7 @@ Project ini mengelola: landing page, data siswa/guru, absensi, OSIS voting, sarp
 
 ```
 app/
-├── Http/Controllers/          # 47 controller
+├── Http/Controllers/          # 62 controller konkret (54 file termasuk abstrak `Controller.php`) + 9 di `Auth/`
 │   ├── LandingController.php  # ⭐ Controller utama landing page (generic, supports all themes)
 │   ├── BeritaController.php   # Berita public (theme-aware)
 │   ├── PageController.php     # Pages public (theme-aware)
@@ -45,14 +45,17 @@ app/
 │   └── ThemeSettingController.php
 ├── Http/Middleware/
 │   └── SecurityHeaders.php    # ⭐ CSP, HSTS, X-Frame-Options, dll
-├── Models/                    # 41 model Eloquent
-├── Services/                  # Service classes
+├── Models/                    # 47 model Eloquent
+├── Services/                  # 17 service class
 │   ├── InstagramService.php   # Instagram Graph API integration
 │   ├── ContentSanitizer.php   # ⭐ XSS prevention — sanitize HTML content
 │   ├── StaticPageGenerator.php # Generate halaman statis landing page
 │   ├── WebPushService.php     # Push notification
 │   ├── AttendanceExportService.php
-│   └── ZKTeco/               # ZKTeco iClock attendance integration
+│   ├── Letter/                # ⭐ LetterNumberingService — preview read-only + reset counter surat
+│   ├── Osis/                  # ⭐ OsisVotingService, OsisResultService, OsisCalonService, OsisPemilihService
+│   ├── Sarpras/               # ⭐ SarprasReportService, SarprasBarcodeService
+│   └── ZKTeco/               # ZKTeco iClock attendance integration (5 file)
 ├── Helpers/                   # Custom helper functions
 │   ├── ThemeHelper.php        # ⭐ theme_config(), theme_config_set(), current_theme(), theme_info(), available_themes(), theme_image(), theme_view(), resolve_theme_url()
 │   ├── helpers.php            # General helpers
@@ -65,7 +68,9 @@ config/
 │   ├── telkom.php             #   (menu, contact, social, jurusan, dll)
 │   └── maudu.php
 database/
-├── migrations/                # 60+ migration files
+├── migrations/                # 90 migration files
+├── seeders/                   # 26 seeder
+├── factories/                 # 14 factory (termasuk Kelulusan, Testimonial, Partner, Events)
 resources/
 ├── views/
 │   ├── telkom.blade.php       # Landing page telkom
@@ -83,9 +88,24 @@ resources/
 │   ├── assets_telkom/         # Static assets tema telkom
 │   ├── assets_maudu/          # Static assets tema maudu
 │   └── assets_{theme}/        # Static assets tema lainnya
+routes/
+├── web.php                    # ⭐ Hanya `require` modul — TIDAK berisi definisi route
+├── auth.php                   # Auth Breeze (register dikomentari)
+├── console.php                # Scheduler & command closure
+└── modules/                   # Definisi route per domain (URUTAN PENTING)
+    ├── public.php             # 21 route — landing, publik, absensi swalayan
+    ├── api-webhooks.php       # 8 route — Instagram webhook + iClock
+    ├── letters.php            # 28 route — e-surat (masuk/keluar/setting nomor/format)
+    ├── attendance.php         # 53 route — absensi admin
+    ├── admin-core.php         # 128 route — dashboard, superadmin, role/permission, settings, notifikasi
+    ├── students.php           # 64 route — guru, siswa, kelulusan, jadwal
+    ├── academic.php           # 58 route — sarpras, sarana, laporan
+    ├── osis.php               # 47 route — OSIS admin + voting publik
+    └── content.php            # 71 route — CMS pages, berita, events, buku tamu, testimoni, Instagram
 plans/
 ├── theme-switching-maudu.md   # Dokumentasi detail sistem theme switching
-└── theme-system-refactoring.md # ⭐ Plan refactoring theme system + panduan menambah tema
+├── theme-system-refactoring.md # ⭐ Plan refactoring theme system + panduan menambah tema
+└── project-onboarding-analysis.md # ⭐ Analisis onboarding + angka terverifikasi
 ```
 
 ---
@@ -100,34 +120,40 @@ Ini adalah fitur arsitektur utama yang HARUS dipahami oleh AI.
 config/themes.php          ← Theme Registry (metadata semua tema)
 config/themes/{theme}.php  ← Theme Settings (per tema: menu, contact, dll)
 Database theme_settings    ← Admin-editable overrides (upload logo/favicon)
-.env DEFAULT_THEME         ← Default theme
+config/app.php             ← Satu-satunya sumber default tema: config('app.default_theme')
+                               (diisi dari env DEFAULT_THEME, fallback 'telkom')
 ```
 
-**Priority**: Route Override → `DEFAULT_THEME` env → Registry → Config → DB → Hardcoded
+**Priority**: Route Override (`config('app.theme_override')`) → `config('app.default_theme')`
+
+> Registry [`config/themes.php`](config/themes.php) **tidak lagi** punya key `'default'`. Default tema hanya dibaca dari [`config/app.php`](config/app.php) `default_theme` agar tidak ada dua sumber kebenaran.
 
 ### Helper Functions (ThemeHelper.php)
 
 | Fungsi | Deskripsi |
-|--------|-----------|
+| -------- | ----------- |
 | [`theme_config($key, $default)`](app/Helpers/ThemeHelper.php) | Ambil config tema (priority: DB `theme_settings` → Config file → Default) |
 | [`theme_config_set($theme, $key, $value)`](app/Helpers/ThemeHelper.php) | Set config tema ke DB `theme_settings` + clear cache |
 | [`current_theme()`](app/Helpers/ThemeHelper.php) | Get active theme (route override `app.theme_override` → `DEFAULT_THEME` env) |
 | [`theme_info($key, $default)`](app/Helpers/ThemeHelper.php) | Ambil data dari registry `config/themes.php` |
 | [`available_themes()`](app/Helpers/ThemeHelper.php) | List semua registered theme names |
-| [`theme_image($key, $defaultPath)`](app/Helpers/ThemeHelper.php) | 4-tier resolution: per-theme DB → global setting → registry default → hardcoded |
+| [`theme_image($key, $defaultPath)`](app/Helpers/ThemeHelper.php) | 3-tier resolution: per-theme (`theme_settings` DB → config file) → registry default → hardcoded |
 | [`theme_view($base, $overrides)`](app/Helpers/ThemeHelper.php) | Convention-based: `{base}-{theme}.blade.php` → fallback `{base}.blade.php` |
 | [`resolve_theme_url($url)`](app/Helpers/ThemeHelper.php) | Resolve `route:name` syntax dari config files (delimiter `\|` disarankan; `,` legacy) |
 
 > Tautan sengaja **tanpa nomor baris** agar tidak stale saat [`app/Helpers/ThemeHelper.php`](app/Helpers/ThemeHelper.php) berubah.
 
 ### Controller Landing Page
+
 [`LandingController`](app/Http/Controllers/LandingController.php) adalah controller utama (GENERIC — tidak hardcode tema):
+
 - `index()` → route `GET /` → render berdasarkan `current_theme()`
 - `telkom()` → route `GET /telkom` → set `config(['app.theme_override' => 'telkom'])` lalu render (deprecated)
 - `maudu()` → route `GET /maudu` → set `config(['app.theme_override' => 'maudu'])` lalu render (deprecated)
 - `buildData()` → private method yang mengumpulkan semua data untuk landing page
 
 ### Routes
+
 ```php
 Route::get('/', [LandingController::class, 'index'])->name('landing');              // Default theme
 Route::get('/telkom', [LandingController::class, 'telkom'])->name('landing.telkom'); // Backward compat (deprecated)
@@ -142,19 +168,21 @@ Route::get('/theme/{theme}', function (string $theme) { ... })->name('landing.th
 Pattern: `{path}/{base}-{theme}.blade.php` → fallback `{path}/{base}.blade.php`
 
 | Path | Default | Tema Override |
-|------|---------|---------------|
+| ------ | --------- | --------------- |
 | `berita/public/` | `index.blade.php` | `index-maudu.blade.php` |
 | `pages/public/` | `index.blade.php` | `index-telkom.blade.php` (jika ada) |
 | `public/elulus/` | `check.blade.php` | `check-maudu.blade.php` |
 | `instagram/` | `activities.blade.php` | `activities-maudu.blade.php` |
 
-### Favicon/Logo Resolution (4-Tier)
+### Favicon/Logo Resolution (3-Tier)
 
-`theme_image('favicon')` resolve dengan prioritas:
-1. **Per-theme DB** (`theme_settings` table) — upload via Admin → Theme Settings
-2. **Global site setting** (`site_settings` table) — upload via Admin → Settings
-3. **Theme registry default** (`config/themes.php` → `defaults.favicon`)
-4. **Hardcoded fallback** (parameter kedua `theme_image()`)
+`theme_image('favicon')` resolve dengan prioritas (lihat [`app/Helpers/ThemeHelper.php`](app/Helpers/ThemeHelper.php)):
+
+1. **Per-theme config** — DB `theme_settings` (upload via Admin → Theme Settings), fallback [`config/themes/{theme}.php`](config/themes)
+2. **Theme registry default** ([`config/themes.php`](config/themes.php) → `defaults.favicon` / `defaults.logo`)
+3. **Hardcoded fallback** — parameter kedua `theme_image()`
+
+> `theme_image()` **hanya punya 3 tier** — tidak ada tier tambahan/global. Tier `cache('site_setting_*')` sudah dihapus dari helper karena `SettingsController` tidak lagi menulis cache tersebut; data branding global kini dipindah ke `theme_settings` per tema.
 
 > Favicon/logo otomatis benar di: landing page, dashboard admin, halaman login — sesuai tema aktif.
 
@@ -163,12 +191,14 @@ Pattern: `{path}/{base}-{theme}.blade.php` → fallback `{path}/{base}.blade.php
 ## 🔑 Konvensi Coding
 
 ### PHP & Laravel
+
 - Gunakan **typed properties** dan **return types** di semua method
 - Gunakan **Eloquent** untuk query (hindari raw query kecuali performance-critical)
 - **Service classes** untuk logic kompleks (letakkan di `app/Services/`)
 - **Helper functions** di `app/Helpers/` dengan pattern `if (!function_exists('...'))`
 - **Cache** untuk data yang sering diakses (`Cache::remember()`)
 - Gunakan **`safe()` helper pattern** untuk try-catch konsolidasi:
+
   ```php
   private function safe(callable $callback, mixed $fallback = null): mixed
   {
@@ -178,13 +208,16 @@ Pattern: `{path}/{base}-{theme}.blade.php` → fallback `{path}/{base}.blade.php
   ```
 
 ### Blade Templates
+
 - Components di `resources/views/components/`
 - Layout per tema: `layouts/telkom.blade.php`, `layouts/maudu.blade.php`
 - Landing page views: `telkom.blade.php`, `maudu.blade.php`
 - Gunakan `{{ theme_config('key') }}` untuk akses data tema
 - Breadcrumb components per tema: `<x-telkom.breadcrumb>`, `<x-maudu.breadcrumb>`, `<x-admin.breadcrumb>`
+- **Service layer** — logic kompleks per domain dipindah ke `app/Services/`: OSIS di `app/Services/Osis/` (4 class: Voting, Result, Calon, Pemilih) dan Sarpras di `app/Services/Sarpras/` (2 class: Report, Barcode). Controller cukup mengorkestrasi.
 
 ### Database
+
 - MySQL dengan charset utf8mb4
 - Session & cache di database (bukan Redis/file)
 - Naming convention: `snake_case` untuk tabel dan kolom
@@ -198,17 +231,18 @@ Daftar lengkap variabel + nilai default ada di [`.env.example`](.env.example) �
 
 Variabel yang khas untuk project ini (perlu konteks tambahan):
 
-- `DEFAULT_THEME` — menentukan tema aktif landing page (`telkom` / `maudu`); registry tema di [`config/themes.php`](config/themes.php)
+- `DEFAULT_THEME` — menentukan default tema aktif landing page (`telkom` / `maudu`). Dibaca **hanya** lewat [`config/app.php`](config/app.php) (`default_theme`) → dipakai [`current_theme()`](app/Helpers/ThemeHelper.php). Registry tema di [`config/themes.php`](config/themes.php) hanya berisi metadata tema, **tanpa** key `default`.
 
 ---
 
 ## 🔒 Security
 
 ### Rate Limiting
+
 Semua routes sensitif sudah dilindungi oleh `throttle` middleware. Total 42+ routes dilindungi:
 
 | Rate Limit | Routes | Keterangan |
-|------------|--------|------------|
+| ------------ | -------- | ------------ |
 | `throttle:5,1` | User invite, user create, testimonial, Instagram/biometric test-connection, guest book check-in | 5 requests/menit |
 | `throttle:login` | Login (`POST /login`) | Named limiter: 120 requests/menit per-IP + 10/menit per-email (aman untuk IP bersama lab sekolah) |
 | `throttle:10,1` | Import/export semua modul, excuses store, bulk ops, role sync | 10 requests/menit |
@@ -224,8 +258,27 @@ Semua routes sensitif sudah dilindungi oleh `throttle` middleware. Total 42+ rou
 
 > **Attendance self-service** (`/absensi/saya`): setelah PIN tervalidasi, identitas disimpan ke **sesi** (session-binding) — data absensi hanya dilayani dari sesi, PIN tidak pernah dikirim balik ke view/response. Lihat [`PublicAttendanceController`](app/Http/Controllers/PublicAttendanceController.php).
 
+### Permissions (`CheckPermission` Middleware)
+
+Middleware [`CheckPermission`](app/Http/Middleware/CheckPermission.php:30) mendukung **permission tunggal dan pipe-delimited dengan semantik OR**:
+
+- `permission:settings.manage` → satu permission, perilaku sama seperti sebelumnya
+- `permission:settings.view|settings.manage` → parameter dipecah `explode('|')` + `trim` + `array_filter`, lalu diuji dengan `$user->hasAnyPermission($permissions)` (cukup **salah satu** cocok)
+
+Detail perilaku:
+
+- **Bypass superadmin** (`$user->hasRole('superadmin')`) diperiksa lebih dulu, sebelum parsing permission.
+- **Fail-closed**: `$permissions === []` (string kosong / hanya separator) → `abort(403, 'Insufficient permissions.')`.
+- **`PermissionDoesNotExist`** dari Spatie ditangkap → `abort(403)`, bukan 500.
+- **Campuran permission valid + tidak dikenal** → user tetap diloloskan selama satu permission valid cocok (konsisten dengan `hasAnyPermission` Spatie).
+- **Semua permission tidak dikenal** → `PermissionDoesNotExist` → 403 (tetap fail-closed).
+
+> ⚠️ **JANGAN mengubahnya kembali menjadi `$user->hasPermissionTo($permission)` tunggal** — itu mengembalikan bug 403 pada **8 route** pipe-delimited di [`routes/modules/admin-core.php`](routes/modules/admin-core.php) (group `/admin/settings*` baris 123; `settings.landing-page`/`.update`/`.reset` baris 153–155; Quick Menu Manager baris 158–165). Tidak ada route pipe-delimited di modul lain (`attendance`, `students`, `academic`, `osis`, `content`, `letters`, `public`).
+
 ### Security Headers (`SecurityHeaders` Middleware)
+
 Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis menambahkan:
+
 - **X-Frame-Options**: `DENY` — mencegah iframe embedding (clickjacking)
 - **X-Content-Type-Options**: `nosniff` — mencegah MIME type sniffing
 - **X-XSS-Protection**: `1; mode=block` — legacy XSS filter untuk browser lama
@@ -238,10 +291,11 @@ Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis
 > **Skip conditions**: API/JSON responses, Instagram webhook, iClock endpoints, file downloads (PDF, Excel, CSV)
 
 ### Content Sanitization
+
 [`ContentSanitizer`](app/Services/ContentSanitizer.php) digunakan untuk mencegah XSS dari user input HTML:
 
 | Controller | Field yang di-sanitize | Method |
-|------------|----------------------|--------|
+| ------------ | ---------------------- | -------- |
 | [`BeritaController`](app/Http/Controllers/BeritaController.php) | `content` | `sanitize()` |
 | [`PageController`](app/Http/Controllers/PageController.php) | `content` | `sanitize()` |
 | [`EventController`](app/Http/Controllers/EventController.php) | `description` | `sanitize()` |
@@ -253,7 +307,7 @@ Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis
 ## 📋 Modul Aplikasi
 
 | Modul | Controller | Deskripsi |
-|-------|-----------|-----------|
+| ------- | ----------- | ----------- |
 | Landing Page | `LandingController` | Multi-theme landing page |
 | Dashboard | `DashboardController` | Admin dashboard dengan analytics |
 | Siswa | `SiswaController` | CRUD data siswa + import |
@@ -262,8 +316,9 @@ Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis
 | OSIS Voting | `OSISController` | Pemilihan OSIS (calon, pemilih, voting) |
 | Sarpras | `SarprasController` | Sarana prasarana + barcode |
 | Sarana | `SaranaController` | Sarana sekolah |
-| Surat Masuk | `LetterInController` | Surat masuk |
-| Surat Keluar | `LetterOutController` | Surat keluar |
+| Surat Masuk | `LetterInController` | Surat masuk (CRUD penuh + guard `type !== 'incoming'`) |
+| Surat Keluar | `LetterOutController` | Surat keluar (CRUD penuh, upload scan, print, edit nomor manual) |
+| Letter Numbering Settings | `LetterNumberSettingController` | Setting & reset counter nomor surat (`surat.settings`, superadmin saja) |
 | Instagram | `InstagramController` | Instagram feed integration |
 | Events | `EventController` | Kegiatan/events |
 | Testimonial | `TestimonialController` | Testimoni |
@@ -278,6 +333,88 @@ Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis
 | Superadmin | `SuperadminController` | User management |
 | Log Monitoring | `LogMonitoringController` | Monitoring logs |
 | System Health | `SystemHealthController` | Health check |
+
+---
+
+## 🛣️ Struktur Routes
+
+[`routes/web.php`](routes/web.php) **hanya berisi `require`** — tidak ada definisi route di dalamnya. Definisi dipisah per domain di [`routes/modules/`](routes/modules):
+
+| Urutan | Modul | Jumlah deklarasi | Cakupan |
+| -------- | ------- | ------------------ | --------- |
+| 1 | [`public.php`](routes/modules/public.php) | 21 | Landing, `/telkom`, `/maudu`, `/theme/{theme}`, `/welcome`, e-lulus publik, kegiatan, locale, absensi swalayan, buku tamu publik, `/offline` |
+| 2 | [`api-webhooks.php`](routes/modules/api-webhooks.php) | 8 | Instagram OAuth callback + webhook, ZKTeco iClock (`cdata`, `getrequest`, `devicecmd`) + debug |
+| 3 | [`letters.php`](routes/modules/letters.php) | 28 | E-surat masuk/keluar/format (`Route::resource('formats')`) + setting & reset nomor (`settings`, `settings/reset`) + `edit-number` |
+| 4 | [`attendance.php`](routes/modules/attendance.php) | 53 | Absensi admin, device, mapping, report, excuses, biometric, export |
+| 5 | [`admin-core.php`](routes/modules/admin-core.php) | 128 | Dashboard, profil, superadmin, permissions, role, settings, tema, analytics, log, notifikasi, push, user-management, role-permissions, email verify |
+| 6 | [`students.php`](routes/modules/students.php) | 64 | Guru, siswa, kelulusan, jadwal pelajaran (admin + siswa) |
+| 7 | [`academic.php`](routes/modules/academic.php) | 58 | Sarpras, sarana, barcode/QR, laporan (termasuk `admin/sarpras/reports/overview`) |
+| 8 | [`osis.php`](routes/modules/osis.php) | 47 | OSIS admin, voting, hasil, publik OSIS |
+| 9 | [`content.php`](routes/modules/content.php) | 71 | CMS pages, events, buku tamu, testimoni, Instagram admin, berita, docs, testimoni publik |
+| — | [`auth.php`](routes/auth.php) | 16 + 14 (resource expansion) | Breeze auth — route `register` dikomentari |
+
+**Total terverifikasi: 508 route** (478 deklarasi eksplisit + 16 auth + 14 hasil ekspansi `Route::resource`).
+
+> Kenaikan 491 → 492 berasal dari perbaikan bug duplikasi route name `admin.sarpras.reports`: route [`SarprasController::reports()`](app/Http/Controllers/SarprasController.php) dipindah ke URI `admin/sarpras/reports/overview` dengan name `admin.sarpras.reports.overview` sehingga kedua route kini hidup berdampingan.
+>
+> Kenaikan 492 → **508** berasal dari enhancement modul surat FASE 1–4 (2026-12-05): [`letters.php`](routes/modules/letters.php) naik dari **12 → 28 route** (+16 = 5 route CRUD surat keluar, 3 route CRUD surat masuk, 3 route setting/reset nomor, 3 route edit nomor, 2 route upload/print yang sudah dihitung ulang dalam deklarasi). Rincian: 12 route surat keluar + 7 route surat masuk + 3 route setting + 6 route format = **28**.
+
+> ⚠️ **URUTAN `require` TIDAK BOLEH DIUBAH.** Urutan modul mencerminkan urutan registrasi saat [`routes/web.php`](routes/web.php) masih monolit. Laravel memilih route pertama yang cocok, sehingga menukar urutan bisa membuat wildcard (mis. `admin/pages/{page}`) menelan URI statis modul lain.
+
+---
+
+## 📨 Modul Surat (E-Surat)
+
+Modul surat menempati **28 route** di [`routes/modules/letters.php`](routes/modules/letters.php) (12 surat keluar + 7 surat masuk + 3 setting nomor + 6 format surat). Controller: [`LetterOutController`](app/Http/Controllers/LetterOutController.php), [`LetterInController`](app/Http/Controllers/LetterInController.php), [`LetterNumberSettingController`](app/Http/Controllers/LetterNumberSettingController.php), [`LetterFormatController`](app/Http/Controllers/LetterFormatController.php).
+
+### Fitur yang tersedia (FASE 1–4, 2026-12-05)
+
+| # | Fitur | Implementasi |
+| --- | --- | --- |
+| 1 | **Kolom FILE + tombol "Lihat"** di daftar & detail surat keluar | [`out/index.blade.php`](resources/views/admin/letters/out/index.blade.php) (colspan 6→7), panel file di [`out/show.blade.php`](resources/views/admin/letters/out/show.blade.php) (Lihat File + Unduh, empty state "Upload Scan"). Pola URL: `asset('storage/' . $letter->file_path)` |
+| 2 | **CRUD surat keluar** | [`LetterOutController::edit/update/destroy`](app/Http/Controllers/LetterOutController.php) + [`out/edit.blade.php`](resources/views/admin/letters/out/edit.blade.php). Route: `out/{letter}/edit` (GET), `out/{letter}` (PUT), `out/{letter}` (DELETE). **Hard delete** (model `Letter` TIDAK memakai `SoftDeletes`) yang juga menghapus file fisik di disk `public` dan baris `LetterActivityLog`. Audit berbasis diff (hanya dicatat saat ada perubahan nyata) |
+| 3 | **Edit nomor surat yang sudah di-generate** | [`LetterOutController::editNumber/updateNumber`](app/Http/Controllers/LetterOutController.php) + [`out/edit-number.blade.php`](resources/views/admin/letters/out/edit-number.blade.php). Route: `out/{letter}/edit-number` (GET), `out/{letter}/number` (PUT). Validasi unik `Rule::unique('letters','letter_number')->ignore($id)->where(type)`; menyimpan `is_number_manual = true`; `original_letter_number` diisi **hanya jika masih kosong** (nomor asli tidak pernah ditimpa); `LetterActivityLog` action `number_edited` berisi nomor lama→baru + alasan. Memakai `forceFill()->save()` karena `$fillable` model sengaja tidak diubah |
+| 4 | **Setting & reset nomor surat** | [`LetterNumberSettingController`](app/Http/Controllers/LetterNumberSettingController.php) (`index/resetForm/reset`) + [`settings/index.blade.php`](resources/views/admin/letters/settings/index.blade.php) & [`settings/reset.blade.php`](resources/views/admin/letters/settings/reset.blade.php). Route: `settings`, `settings/reset` (GET), `settings/reset` (POST, `throttle:10,1`). Dilindungi `permission:surat.settings` (superadmin saja). Mode reset: `year` (butuh `year`), `month` (butuh `year` + `month` 1..12), `manual` (semua counter). **Konfirmasi wajib mengetik literal `RESET`** |
+| 5 | **CRUD surat masuk** | [`LetterInController::edit/update/destroy`](app/Http/Controllers/LetterInController.php) + [`in/edit.blade.php`](resources/views/admin/letters/in/edit.blade.php). Guard `if ($letter->type !== 'incoming') abort(404)`. `update()` **tidak pernah** menulis `letter_number`/`reference_number`/`file_path`. Hard delete + hapus file + hapus activity logs. Tombol Edit/Hapus dengan `@can` di `in/index.blade.php` & `in/show.blade.php` |
+| 6 | **`LetterNumberingService`** | [`app/Services/Letter/LetterNumberingService.php`](app/Services/Letter/LetterNumberingService.php) — lihat aturan keselamatan di bawah |
+
+### Aturan keselamatan `LetterNumberingService`
+
+- `nextNumberPreview()` / `previewForFormat()` bersifat **READ-ONLY** — hanya membaca `letter_counters` **tanpa** `lockForUpdate` dan **tanpa** increment; menduplikasi logika `renderNumber()` + `intToRoman()` dari `store()` sehingga preview = nomor yang akan terbit.
+- `resetCounter()` **HANYA** menulis `letter_counters.current_value = 0`; **TIDAK PERNAH** meng-UPDATE/DELETE tabel `letters` (nomor yang sudah terbit tetap utuh di riwayat), tidak menghapus baris counter, memakai `DB::transaction` + `lockForUpdate()`, dan membuat **1 baris audit `letter_counter_resets` per counter** yang di-reset.
+
+### Tabel & kolom baru
+
+| Objek | Isi |
+| --- | --- |
+| Migration [`2026_12_05_000001_add_manual_number_fields_to_letters_table.php`](database/migrations/2026_12_05_000001_add_manual_number_fields_to_letters_table.php) | `letters.is_number_manual` (boolean, default false, setelah `letter_number`), `letters.original_letter_number` (string nullable), index `letters_letter_number_index` |
+| Migration [`2026_12_05_000002_create_letter_counter_resets_table.php`](database/migrations/2026_12_05_000002_create_letter_counter_resets_table.php) + model [`LetterCounterReset`](app/Models/LetterCounterReset.php) | `letter_format_id` (nullOnDelete), `scope_unit_code`, `year`, `month`, `previous_value`, `new_value`, `mode`, `reason`, `user_id` (nullOnDelete), index `['year','month']` |
+
+### Matriks permission modul surat
+
+Permission baru pada siklus ini **hanya satu**: `surat.out.edit_number` ([`PermissionSeeder`](database/seeders/PermissionSeeder.php)).
+
+| Permission | Admin | Superadmin | Keterangan |
+| --- | --- | --- | --- |
+| `surat.in.view`, `surat.in.create`, `surat.in.edit` | ✅ | ✅ | CRUD surat masuk (non-destruktif) |
+| `surat.out.view`, `surat.out.create`, `surat.out.upload`, `surat.out.print`, `surat.out.edit` | ✅ | ✅ | Operasi surat keluar non-destruktif |
+| `surat.in.delete` | ❌ | ✅ | Menghapus surat menghilangkan jejak audit |
+| `surat.out.delete` | ❌ | ✅ | Idem — butuh otoritas tertinggi |
+| `surat.out.edit_number` | ❌ | ✅ | Mengubah nomor terbit berisiko duplikasi penomoran resmi |
+| `surat.settings` | ❌ | ✅ | Setting & reset counter nomor |
+
+> Role `admin` kini memegang **22 permission** (termasuk **8 permission surat** di atas). Seeder role `admin` diubah dari destruktif `syncPermissions(...)` menjadi **non-destruktif merge** sehingga permission yang sudah diberikan manual tetap bertahan; seeder idempoten dan aman dijalankan ulang.
+
+### ⚠️ Route ordering
+
+Route statis `out/{letter}/edit` dan `out/{letter}/edit-number` **wajib** dideklarasikan **SEBELUM** wildcard `GET out/{letter}`; idem `in/{letter}/edit` sebelum `GET in/{letter}`. Komentar penjaga urutan sudah ada di dalam [`letters.php`](routes/modules/letters.php).
+
+### Known issue modul surat (belum diperbaiki)
+
+| Issue | Dampak |
+| --- | --- |
+| Template `contact` di [`resources/views/pages/templates/contact.blade.php`](resources/views/pages/templates/contact.blade.php) memanggil `route('contact.store')` yang **tidak terdefinisi** | Halaman 500 bila admin memilih template `contact` |
+| KOP di [`resources/views/admin/letters/out/pdf.blade.php`](resources/views/admin/letters/out/pdf.blade.php) masih hardcoded "SMK NEGERI CONTOH" / "Jalan Pendidikan No. 123" | PDF surat menampilkan identitas sekolah yang salah sampai dikonfigurasi |
 
 ---
 
@@ -556,6 +693,7 @@ mkdir -p public/assets_smk_xyz/images
 ```
 
 Siapkan file-file:
+
 - `public/assets_smk_xyz/css/style.css` — CSS utama
 - `public/assets_smk_xyz/css/bootstrap.min.css` — Bootstrap (atau CDN)
 - `public/assets_smk_xyz/js/bootstrap.bundle.min.js` — JS Bootstrap
@@ -603,6 +741,7 @@ php artisan serve
 ```
 
 **Testing Checklist:**
+
 - [ ] Landing page (`GET /`)
 - [ ] Berita index (`GET /berita`)
 - [ ] Berita detail (`GET /berita/{slug}`)
@@ -624,7 +763,7 @@ php artisan serve
 ## ⚠️ Hal Penting yang Harus Diperhatikan AI
 
 1. **Jangan hapus import yang masih dipakai** — Cek semua usage sebelum menghapus `use` statement
-2. **Theme system punya 4-tier image resolution** — Selalu gunakan `theme_image()` untuk favicon/logo
+2. **Theme system punya 3-tier image resolution** — Selalu gunakan `theme_image()` untuk favicon/logo. Tier "global site setting" sudah dihapus
 3. **`View::share()` digunakan** untuk sharing data global ke semua Blade views
 4. **Static pages** di-generate oleh `StaticPageGenerator`, bukan di controller langsung
 5. **Partner logos** punya fallback system (lihat `getPartners()` di LandingController)
@@ -635,11 +774,102 @@ php artisan serve
 10. **Content Sanitization** — Selalu gunakan [`ContentSanitizer`](app/Services/ContentSanitizer.php) untuk sanitize HTML content CMS sebelum disimpan (mencegah XSS). Sudah diimplementasikan di: BeritaController, PageController, EventController, TestimonialController, SettingsController
 11. **Rate Limiting** — Routes sensitif sudah dilindungi throttle middleware (42+ routes). Lihat section Security untuk detail rate limit per route
 12. **Security Headers** — Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis menambahkan CSP, X-Frame-Options, HSTS, dll. Skip untuk API, webhook, dan file downloads
-13. **Attendance Config** — Semua config absensi di `config/attendance.php`, override via env vars `ATTENDANCE_*`
+13. **Attendance Config** — Semua config absensi di [`config/attendance.php`](config/attendance.php), override via env vars `ATTENDANCE_*`. Default yang sudah diselaraskan dengan [`.env.example`](.env.example): `iclock_allow_no_token = false` (fail-closed), `require_user_identity = true`, `cleanup_enabled = false` (fail-safe, karena cleanup menghapus data)
 14. **Attendance Scheduler** — `attendance:mark-alpha` berjalan jam 23:00, `attendance:notify --summary` jam 16:00
 15. **Breadcrumb Components** — Tersedia per tema: `<x-telkom.breadcrumb>`, `<x-maudu.breadcrumb>`, `<x-admin.breadcrumb>`
 16. **Attendance `overtime_minutes`** — Kolom [`attendances.overtime_minutes`](database/migrations/2026_10_22_000001_add_overtime_minutes_to_attendances_table.php) (menit, default 0) diisi otomatis oleh [`AttendanceSync`](app/Console/Commands/AttendanceSync.php) saat lembur terdeteksi, ikut diekspor oleh [`AttendanceExportService`](app/Services/AttendanceExportService.php)
-17. **ZKTeco tanpa socket 4370** — Komunikasi device via iClock HTTP (device poll `/iclock/getrequest`); health-check [`BiometricEnrollmentService::testConnection()`](app/Services/ZKTeco/BiometricEnrollmentService.php) berbasis `last_seen_at`. Socket legacy port 4370 sudah dipensiunkan — jangan menambahkan kode yang membuka koneksi TCP ke port 4370
+17. **ZKTeco tanpa socket 4370** — Komunikasi device via iClock HTTP (device poll `/iclock/getrequest` → server balas command → `/iclock/devicecmd`); health-check [`BiometricEnrollmentService::testConnection()`](app/Services/ZKTeco/BiometricEnrollmentService.php) berbasis `last_seen_at`. Socket legacy port 4370 sudah dipensiunkan — jangan menambahkan kode yang membuka koneksi TCP ke port 4370
+18. **JANGAN menambah definisi route di [`routes/web.php`](routes/web.php)** — file itu hanya berisi `require`. Tambahkan route ke modul domain yang sesuai di [`routes/modules/`](routes/modules)
+19. **JANGAN mengubah urutan `require`** di [`routes/web.php`](routes/web.php) — urutan mempengaruhi resolusi wildcard/URI duplikat
+20. **JANGAN memakai narasi "4-tier"** untuk `theme_image()` — hanya ada 3 tier; tier `cache('site_setting_*')` sudah dihapus
+21. **JANGAN menambah sumber default tema baru** — satu-satunya sumber adalah `config('app.default_theme')` ([`config/app.php`](config/app.php)); registry [`config/themes.php`](config/themes.php) tidak punya key `default`
+22. **3 bug terakhir SUDAH DIPERBAIKI (2026-12-05)** — [`CheckPermission`](app/Http/Middleware/CheckPermission.php:30) kini mendukung permission pipe-delimited (semantik OR), [`resources/views/pages/show.blade.php`](resources/views/pages/show.blade.php) kini ADA, dan assertion `tests/Feature/SarprasTest.php::input_is_sanitized` sudah memakai `<script>`/`<iframe>`. **Jangan regresikan ketiganya** — jangan kembalikan `CheckPermission` ke `hasPermissionTo()` tunggal, jangan hapus view `pages/show.blade.php` tanpa alasan, dan jangan ubah assertion kembali ke tag `<b>`
+23. **Baseline test suite adalah 1 failed / 436 passed / 1 skipped (1594 assertions)** — satu-satunya kegagalan tersisa adalah **keputusan produk** (`LetterControllerTest::outgoing letter sequence number increments`), bukan bug dan bukan regresi. Setiap klaim perbaikan harus menyebut baseline baru yang terukur
+24. **JANGAN PERNAH** membuat [`LetterNumberingService::resetCounter()`](app/Services/Letter/LetterNumberingService.php) menyentuh (UPDATE/DELETE) tabel `letters` — reset **hanya** menggeser `letter_counters.current_value = 0`. Nomor yang sudah terbit harus tetap utuh di riwayat
+25. **JANGAN mengubah urutan route** statis vs wildcard di [`routes/modules/letters.php`](routes/modules/letters.php): `out/{letter}/edit` & `out/{letter}/edit-number` harus **sebelum** `GET out/{letter}`; idem `in/{letter}/edit` sebelum `GET in/{letter}`
+26. **`Letter::$fillable` sengaja TIDAK diperluas** — kolom `is_number_manual` & `original_letter_number` ditulis lewat `forceFill()->save()` di [`LetterOutController::updateNumber()`](app/Http/Controllers/LetterOutController.php). Jangan menambahkannya ke `$fillable` tanpa keputusan eksplisit
+27. **Reset nomor surat WAJIB konfirmasi literal `RESET`** (validasi `in:RESET` di [`LetterNumberSettingController::reset()`](app/Http/Controllers/LetterNumberSettingController.php)) — jangan melonggarkan validasi ini
+
+### ✅ Dead Code Sudah Dihapus (siklus 2026-12-05)
+
+Keempat controller mati berikut **sudah DIHAPUS** pada siklus perbaikan ini — `git status` mencatat status `D` untuk semuanya, dan **tidak ada referensi aktif tersisa**:
+
+- `app/Http/Controllers/PageManagementController.php`
+- `app/Http/Controllers/PageCategoryController.php`
+- `app/Http/Controllers/Auth/RegisterController.php`
+- `app/Http/Controllers/Auth/RegisteredUserController.php`
+
+Import yatim `use App\Http\Controllers\Auth\RegisteredUserController;` di [`routes/auth.php`](routes/auth.php) dan blok komentar "Registration Routes" di [`routes/modules/admin-core.php`](routes/modules/admin-core.php) juga sudah dibersihkan. Route `register` tetap dikomentari.
+
+View orphan `resources/views/auth/register.blade.php` **juga sudah dihapus** pada siklus yang sama — tidak ada lagi sisa view registrasi mandiri.
+
+Sebaliknya, [`resources/views/pages/show.blade.php`](resources/views/pages/show.blade.php) kini **ADA** (DIBUAT pada siklus 2026-12-05). Sebelumnya file ini hilang sehingga [`PageController::show()`](app/Http/Controllers/PageController.php) (route `admin.pages.show`) gagal dengan `View [pages.show] not found`. View ini adalah tampilan **admin** (bukan pengunjung) dan mengikuti konvensi `<x-app-layout>` + `<x-slot name="header">` seperti `pages/admin.blade.php` & `pages/edit.blade.php`; tampilan publik tetap `pages/public/show.blade.php`.
+
+### ✅ Bug Pre-existing Sudah Diperbaiki (siklus 2026-12-05)
+
+Tiga belas bug pre-existing berikut **sudah DIPERBAIKI dan diverifikasi** pada siklus 2026-12-05:
+
+| # | Lokasi | Masalah lama | Perbaikan |
+| --- | --- | --- | --- |
+| 1 | [`SarprasReportService::dashboardStats()`](app/Services/Sarpras/SarprasReportService.php) | Filter `whereIn('status', ['pending','dalam_proses'])` — status tidak valid, maintenance berjalan selalu 0 | Filter status valid: `['dijadwalkan','sedang_dikerjakan','dalam_proses']` |
+| 2 | [`SarprasController::exportBarangXml()`](app/Http/Controllers/SarprasController.php:1228) | `$barang->kategori->nama` / `$barang->ruang->nama` — kolom tidak ada | `$barang->kategori?->nama_kategori` / `$barang->ruang?->nama_ruang` (null-safe) |
+| 3 | [`routes/modules/academic.php`](routes/modules/academic.php:14) | Duplikasi route name `admin.sarpras.reports` dengan URI identik → route pertama hilang | `SarprasController::reports()` dipindah ke URI `admin/sarpras/reports/overview`, name `admin.sarpras.reports.overview` → total route 491 → **492** |
+| 4 | [`LetterInController`](app/Http/Controllers/LetterInController.php:69) | `Undefined array key "description"` | `'description' => $validated['description'] ?? null` |
+| 5 | [`LetterOutController`](app/Http/Controllers/LetterOutController.php:180) | Bug identik dengan #4 | `'description' => $validated['description'] ?? null` |
+| 6 | [`SendSarprasNotifications`](app/Console/Commands/SendSarprasNotifications.php:38) | Status maintenance tidak valid (bug identik dengan #1) | Daftar status diselaraskan dengan status valid |
+| 7 | [`resources/views/sarpras/barang-pdf.blade.php`](resources/views/sarpras/barang-pdf.blade.php:120) | `->nama` pada kategori/ruang | `?->nama_kategori` / `?->nama_ruang` |
+| 8 | [`LetterFormatController`](app/Http/Controllers/LetterFormatController.php:51) | Akses key yang bisa absen dari `validate()` | Fallback `?? null` (baris 51, 99) dan `$segment['value'] ?? ''` (baris 141) |
+| 9 | [`AppServiceProvider`](app/Providers/AppServiceProvider.php) | Rate limiter `api` tidak terpakai (tanpa `routes/api.php`) | `RateLimiter::for('api', ...)` **dihapus**, diganti komentar penjelas |
+| 10 | `resources/views/auth/register.blade.php` | View orphan registrasi mandiri | File **dihapus** (controller sudah dihapus, route `register` dikomentari) |
+| 11 | [`CheckPermission::handle()`](app/Http/Middleware/CheckPermission.php:30) | Parameter `string $permission` diteruskan **mentah** ke `$user->hasPermissionTo()`; route `permission:settings.view\|settings.manage` menjadi satu string → `PermissionDoesNotExist` → 403. **8 route `admin/settings*` selalu 403 untuk non-superadmin** (bug fungsional produksi) | Parameter dipecah `explode('\|', $permission)` + `trim` + `array_filter`, lalu `$user->hasAnyPermission($permissions)` (pipe = **OR**). Guard `$permissions === []` → 403 (fail-closed), `catch (PermissionDoesNotExist)` → 403, bypass superadmin dipertahankan. Signature `handle(Request $request, Closure $next, string $permission): Response` tidak berubah; permission tunggal berperilaku identik |
+| 12 | [`resources/views/pages/show.blade.php`](resources/views/pages/show.blade.php) | View tidak ada → [`PageController::show()`](app/Http/Controllers/PageController.php) gagal `View [pages.show] not found` (route `admin.pages.show`) | File **DIBUAT** mengikuti konvensi project (`<x-app-layout>` + `<x-slot name="header">`, sama seperti `pages/admin.blade.php` & `pages/edit.blade.php`): header judul+slug, tombol Edit/Kembali, panel excerpt+content, sidebar metadata (status, template, kategori, author, timestamp), tautan "Lihat di publik" hanya untuk status `published`. `PageController::show()` **tidak diubah** |
+| 13 | `tests/Feature/SarprasTest::input_is_sanitized` | Assertion mengharapkan `<b>` dihapus, padahal [`ContentSanitizer::ALLOWED_TAGS`](app/Services/ContentSanitizer.php) **sengaja mengizinkan** `<b>`; assertion test yang keliru, bukan perilaku aplikasi | Input `deskripsi` kini juga memuat `<iframe src="https://evil.example/xss">`; assert TIDAK mengandung `<script` dan TIDAK mengandung `<iframe`, teks asli (`Test Kategori`, `Bold text`) dipertahankan, assert `<b>Bold text</b>` tetap ada (mendokumentasikan sengaja-diizinkan). `ContentSanitizer`/`ALLOWED_TAGS` **tidak disentuh** |
+
+Infrastruktur test yang juga dilengkapi pada siklus yang sama:
+
+- **4 factory baru**: [`KelulusanFactory`](database/factories/KelulusanFactory.php), [`TestimonialFactory`](database/factories/TestimonialFactory.php) (memakai kolom `is_approved`, bukan `status`), [`PartnerFactory`](database/factories/PartnerFactory.php), [`EventsFactory`](database/factories/EventsFactory.php) → total **14 factory**.
+- `HasFactory` ditambahkan ke model [`Partner`](app/Models/Partner.php) dan [`Events`](app/Models/Events.php).
+- `RefreshDatabase` ditambahkan ke `tests/Feature/ExampleTest.php` dan `TelkomLandingTest.php`.
+- `PermissionSeeder` disisipkan ke `EventControllerTest`, `SettingsControllerTest`, `PageControllerTest`.
+- Kolom `user_type` (sudah di-drop dari skema) dihapus dari `SarprasTest`, `RolePermissionTest`, `UserManagementTest` — diganti assertion Spatie role (`hasRole()`).
+- `LandingControllerComprehensiveTest`: `'status' => 'approved'` → `'is_approved' => true`.
+- `KelulusanFlowTest`: seeding permission `kelulusan.*`, `tahun_ajaran` int → string, `assertSessionHas('error')`.
+
+### ✅ Tidak Ada Lagi Bug Pre-existing Terbuka (2026-12-05)
+
+Per 2026-12-05 **tidak ada bug pre-existing yang terbuka**. Tiga bug terakhir — middleware [`CheckPermission`](app/Http/Middleware/CheckPermission.php:30) pipe-delimited, view `pages/show` yang hilang, dan assertion `SarprasTest::input_is_sanitized` — sudah diperbaiki dan masuk ke tabel 13 item di atas.
+
+Satu-satunya test yang masih gagal (`LetterControllerTest::outgoing letter sequence number increments`) adalah **keputusan produk yang sengaja**, bukan bug: sistem memblokir penerbitan nomor surat baru sampai scan surat sebelumnya diunggah sehingga `$letter2->sequence_number` bernilai `null`. Jangan "memperbaiki"-nya tanpa keputusan pemilik modul.
+
+### ⚠️ Known Issue Baru yang BELUM Diperbaiki (2026-12-05)
+
+Dua cacat laten **ditemukan** pada siklus enhancement modul surat dan **sengaja TIDAK diperbaiki** (di luar lingkup):
+
+1. Template `contact` di [`pages/templates/contact.blade.php`](resources/views/pages/templates/contact.blade.php) memanggil `route('contact.store')` yang tidak terdefinisi → halaman 500 bila admin memilih template tersebut.
+2. KOP di [`admin/letters/out/pdf.blade.php`](resources/views/admin/letters/out/pdf.blade.php) masih hardcoded "SMK NEGERI CONTOH" / "Jalan Pendidikan No. 123".
+
+> Detail sisa item struktural penomoran (R9 index `counter_unique` tidak efektif karena `month` nullable, R10 `period_mode='all'` setara `'year'`, R11 `letters.letter_number` belum unique di DB) ada di [`plans/surat-keluar-enhancement-plan.md`](plans/surat-keluar-enhancement-plan.md) bagian "STATUS IMPLEMENTASI".
+
+### 🧪 Baseline Test Suite (pembanding masa depan)
+
+Full test suite terakhir (2026-12-05, setelah enhancement modul surat FASE 1–4): **1 failed / 436 passed / 1 skipped (1594 assertions)**.
+
+Riwayat tahap:
+
+| Tahap | Hasil |
+| --- | --- |
+| Sebelum siklus perbaikan Desember 2026 dimulai | 67 failed / 350 passed / 1 skipped (1359 assertions) |
+| Setelah perbaikan 10 bug + infrastruktur test | 11 failed / 406 passed / 1 skipped (1484 assertions) |
+| Setelah perbaikan 3 bug terakhir | 1 failed / 416 passed / 1 skipped (1495 assertions) |
+| Setelah enhancement modul surat FASE 1–4 (+20 test) | **1 failed / 436 passed / 1 skipped (1594 assertions)** |
+
+Satu-satunya kegagalan tersisa adalah `LetterControllerTest::outgoing letter sequence number increments` — **keputusan produk, bukan bug** (aturan bisnis: nomor surat baru diblokir sampai scan surat sebelumnya diunggah, sehingga `$letter2->sequence_number` bernilai `null`). Test **tidak diubah**. `1 skipped` adalah pre-existing dan tidak berubah.
+
+> ⚠️ Suite **belum** 100% hijau — namun kegagalan yang tersisa adalah keputusan bisnis, bukan regresi. Rincian per item ada di [`plans/project-onboarding-analysis.md`](plans/project-onboarding-analysis.md) bagian "Pembaruan: Siklus Perbaikan (Desember 2026)".
+
+### ⚠️ Risiko Deploy: Classmap Composer Stale
+
+`vendor/composer/autoload_classmap.php` masih menyimpan entri untuk 4 controller yang sudah dihapus. Saat ini **aman** karena autoloader dioptimasi tanpa `classmap-authoritative`, dan [`update.sh`](update.sh) menjalankan `composer install --optimize-autoloader` saat deploy. Disarankan menjalankan `composer dump-autoload -o` sebelum commit agar classmap bersih.
 
 ---
 
@@ -649,6 +879,7 @@ php artisan serve
 - [`plans/theme-switching-maudu.md`](plans/theme-switching-maudu.md) — Dokumentasi detail sistem theme switching (sebelum refactor)
 - [`plans/attendance-features-plan.md`](plans/attendance-features-plan.md) — Plan lengkap fitur absensi (excuse, notification, report, config)
 - [`plans/maudu-public-features-complete.md`](plans/maudu-public-features-complete.md) — Plan lengkap fitur publik tema MAUDU
+- [`plans/surat-keluar-enhancement-plan.md`](plans/surat-keluar-enhancement-plan.md) — Audit + plan enhancement modul E-Surat (FASE 1–4) + status implementasi
 - [`README.md`](README.md) — Readme project
 - [`ROADMAP.md`](ROADMAP.md) — Roadmap pengembangan proyek
 - [`FEATURES.md`](FEATURES.md) — Daftar lengkap fitur yang sudah diimplementasi

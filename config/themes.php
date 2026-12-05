@@ -9,17 +9,12 @@
  * @see plans/theme-system-refactoring.md
  */
 
+/*
+ * Catatan: default tema TIDAK didefinisikan di sini.
+ * Sumber tunggal default tema adalah config('app.default_theme')
+ * (config/app.php → env DEFAULT_THEME), dibaca oleh current_theme().
+ */
 return [
-    /*
-    |--------------------------------------------------------------------------
-    | Default Theme
-    |--------------------------------------------------------------------------
-    |
-    | Override via environment variable: DEFAULT_THEME=telkom atau DEFAULT_THEME=maudu
-    |
-    */
-    'default' => env('DEFAULT_THEME', 'telkom'),
-
     /*
     |--------------------------------------------------------------------------
     | Available Themes

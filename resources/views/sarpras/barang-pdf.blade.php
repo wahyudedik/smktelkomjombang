@@ -117,8 +117,8 @@
                     <td style="text-align: center;">{{ $index + 1 }}</td>
                     <td>{{ $barang->kode_barang }}</td>
                     <td>{{ $barang->nama_barang }}</td>
-                    <td>{{ $barang->kategori->nama ?? '-' }}</td>
-                    <td>{{ $barang->ruang->nama ?? '-' }}</td>
+                    <td>{{ $barang->kategori?->nama_kategori ?? '-' }}</td>
+                    <td>{{ $barang->ruang?->nama_ruang ?? '-' }}</td>
                     <td style="text-align: center;">{{ $barang->jumlah }}</td>
                     <td>
                         <span

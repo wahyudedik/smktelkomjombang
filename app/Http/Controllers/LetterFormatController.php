@@ -47,7 +47,8 @@ class LetterFormatController extends BaseController
             // Create Format
             $format = LetterFormat::create([
                 'name' => $validated['name'],
-                'description' => $validated['description'],
+                // 'nullable' menghapus key dari hasil validate() bila tidak dikirim
+                'description' => $validated['description'] ?? null,
                 'type' => $validated['type'],
                 'period_mode' => $validated['period_mode'],
                 'counter_scope' => $validated['counter_scope'],
@@ -95,7 +96,7 @@ class LetterFormatController extends BaseController
             // Update Format
             $format->update([
                 'name' => $validated['name'],
-                'description' => $validated['description'],
+                'description' => $validated['description'] ?? null,
                 'type' => $validated['type'],
                 'period_mode' => $validated['period_mode'],
                 'counter_scope' => $validated['counter_scope'],
@@ -134,7 +135,8 @@ class LetterFormatController extends BaseController
                     $preview .= '{seq}';
                     break;
                 case 'text':
-                    $preview .= $segment['value'];
+                    // 'segments.*.value' nullable → key bisa absen dari array
+                    $preview .= $segment['value'] ?? '';
                     break;
                 case 'unit_code':
                     $preview .= '{unit}';

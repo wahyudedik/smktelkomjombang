@@ -71,6 +71,9 @@
                         <div class="px-3 py-2 bg-slate-100 border border-slate-300 rounded-md">
                             <span id="permission-name-preview" class="text-slate-600">module.action</span>
                         </div>
+                        @error('name')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <!-- Display Name -->
@@ -120,14 +123,16 @@
                             Assign to Roles
                         </label>
                         <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-                            @foreach ($roles as $role)
+                            @forelse ($roles as $role)
                                 <label class="flex items-center">
                                     <input type="checkbox" name="roles[]" value="{{ $role->id }}"
                                         {{ in_array($role->id, old('roles', [])) ? 'checked' : '' }}
                                         class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
                                     <span class="ml-2 text-sm text-slate-700">{{ $role->name }}</span>
                                 </label>
-                            @endforeach
+                            @empty
+                                <p class="text-sm text-slate-500">Belum ada role yang tersedia.</p>
+                            @endforelse
                         </div>
                         @error('roles')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
