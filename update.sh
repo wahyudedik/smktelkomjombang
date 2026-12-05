@@ -413,11 +413,15 @@ info "Menjalankan migrasi database..."
 "$PHP_BIN" artisan migrate --force
 
 # 7. Seed permissions & settings Spatie
-#    - RolePermissionSeeder: backward compat (data lama, deprecated)
-#    - PermissionSeeder: pengganti utama (permissions & roles lengkap)
+#    - PermissionSeeder: SATU-SATUNYA sumber permission & role (idempoten)
 #    - AttendanceSettingSeeder: seed settings default absensi
+#
+#    JANGAN memanggil RolePermissionSeeder di sini. Seeder itu sudah
+#    @deprecated dan DESTRUKTIF: ia memberi role `admin` SEMUA permission
+#    kecuali users.* sehingga admin ikut mendapat surat.settings,
+#    surat.out.delete, surat.out.edit_number, surat.in.delete yang
+#    seharusnya khusus superadmin (matriks permission surat jadi bocor).
 info "Sync permissions & attendance settings..."
-"$PHP_BIN" artisan db:seed --class=RolePermissionSeeder 2>/dev/null || true
 "$PHP_BIN" artisan db:seed --class=PermissionSeeder 2>/dev/null || true
 "$PHP_BIN" artisan db:seed --class=AttendanceSettingSeeder 2>/dev/null || true
 

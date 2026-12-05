@@ -1177,15 +1177,39 @@ class PermissionSeeder extends Seeder
             ];
             $suratPermissions = Permission::whereIn('name', $suratPermissionNames)->get();
 
+            // Permission surat yang HANYA boleh dimiliki superadmin. Daftar ini
+            // bersifat OTORITATIF: bila role admin terlanjur memilikinya (mis. karena
+            // RolePermissionSeeder yang @deprecated pernah dijalankan di server),
+            // seeder ini akan MENCABUTNYA saat syncPermissions() — sehingga matriks
+            // permission modul surat pulih hanya dengan menjalankan seeder ini.
+            $superadminOnlySuratNames = [
+                'surat.settings',
+                'surat.out.delete',
+                'surat.out.edit_number',
+                'surat.in.delete',
+            ];
+            $revokedSuratPermissions = $adminRole->permissions()
+                ->get()
+                ->filter(fn ($permission) => in_array($permission->name, $superadminOnlySuratNames, true))
+                ->values();
+
             // whereIn di atas otomatis melewati permission yang belum ter-seed (tidak error).
             $adminDesiredPermissions = $adminRole->permissions()
                 ->get()
                 ->merge($attendancePermissions)
                 ->merge($suratPermissions)
                 ->unique('id')
+                ->reject(fn ($permission) => in_array($permission->name, $superadminOnlySuratNames, true))
                 ->values();
 
             $adminRole->syncPermissions($adminDesiredPermissions);
+
+            if ($revokedSuratPermissions->isNotEmpty()) {
+                $this->command->warn(
+                    'Revoked superadmin-only surat permissions from admin role: '
+                    . $revokedSuratPermissions->pluck('name')->implode(', ')
+                );
+            }
 
             $this->command->info(
                 'Assigned ' . $adminDesiredPermissions->count() . ' permissions to admin role'

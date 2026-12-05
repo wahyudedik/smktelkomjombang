@@ -3,6 +3,9 @@
 .env
 .env.*
 !.env.example
+# Template deploy (isinya PLACEHOLDER, dipakai deploy.sh untuk fresh install)
+!.env.production.telkom
+!.env.production.maudu
 *.key
 *.pem
 *.sqlite*

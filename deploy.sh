@@ -240,9 +240,17 @@ fi
 info "Menjalankan migrasi database..."
 $PHP_BIN artisan migrate --force
 
-# 8. Seed permissions Spatie (jika ada perubahan)
-info "Sync permissions Spatie..."
-$PHP_BIN artisan db:seed --class=RolePermissionSeeder 2>/dev/null || true
+# 8. Seed roles & permissions Spatie (idempoten — aman diulang)
+#
+#    JANGAN memakai RolePermissionSeeder: seeder itu @deprecated dan
+#    memberi role `admin` SEMUA permission kecuali users.* sehingga
+#    permission khusus superadmin (surat.settings, surat.out.delete,
+#    surat.out.edit_number, surat.in.delete) ikut diberikan ke admin.
+#    Urutan wajib: RoleSeeder lalu PermissionSeeder (role harus ada dulu).
+info "Seed roles & permissions Spatie..."
+$PHP_BIN artisan db:seed --class=RoleSeeder 2>/dev/null || true
+$PHP_BIN artisan db:seed --class=PermissionSeeder 2>/dev/null || true
+$PHP_BIN artisan db:seed --class=AttendanceSettingSeeder 2>/dev/null || true
 
 # 9. Seed theme settings (safe — tidak overwrites data existing)
 info "Seed theme settings..."
