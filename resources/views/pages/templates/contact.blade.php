@@ -73,41 +73,69 @@
                     @endif
                 </div>
 
-                <!-- Contact Form -->
+                {{-- Panel informasi kontak.
+                     CATATAN: aplikasi ini TIDAK memiliki endpoint kontak publik
+                     (tidak ada route `contact.store`; form kontak di landing page tema
+                     telkom/maudu dikirim via WhatsApp/mailto di sisi klien).
+                     Karena itu template ini sengaja tidak memuat <form action="...">
+                     agar tidak menghasilkan error 500 / RouteNotFoundException. --}}
                 <div class="bg-gray-50 p-8 rounded-lg">
-                    <h3 class="text-2xl font-bold text-gray-900 mb-6">Send us a Message</h3>
+                    <h3 class="text-2xl font-bold text-gray-900 mb-6">Hubungi Kami</h3>
 
-                    <form method="POST" action="{{ route('contact.store') }}" class="space-y-6">
-                        @csrf
+                    <div class="space-y-5">
                         <div>
-                            <label for="name" class="block text-sm font-medium text-gray-700 mb-2">Name</label>
-                            <input type="text" name="name" id="name" required
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                            <p class="text-sm font-semibold text-gray-500 uppercase mb-1">Alamat</p>
+                            <p class="text-gray-800">
+                                {{ theme_config('address', 'Alamat sekolah belum diatur') }}</p>
                         </div>
 
                         <div>
-                            <label for="email" class="block text-sm font-medium text-gray-700 mb-2">Email</label>
-                            <input type="email" name="email" id="email" required
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                            <p class="text-sm font-semibold text-gray-500 uppercase mb-1">Telepon</p>
+                            <p class="text-gray-800">
+                                @php($contactPhone = theme_config('phone'))
+                                @if ($contactPhone)
+                                    <a href="tel:{{ $contactPhone }}"
+                                        class="text-blue-600 hover:underline">{{ $contactPhone }}</a>
+                                @else
+                                    -
+                                @endif
+                            </p>
                         </div>
 
                         <div>
-                            <label for="subject" class="block text-sm font-medium text-gray-700 mb-2">Subject</label>
-                            <input type="text" name="subject" id="subject" required
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                            <p class="text-sm font-semibold text-gray-500 uppercase mb-1">Email</p>
+                            <p class="text-gray-800">
+                                @php($contactEmail = theme_config('email'))
+                                @if ($contactEmail)
+                                    <a href="mailto:{{ $contactEmail }}"
+                                        class="text-blue-600 hover:underline">{{ $contactEmail }}</a>
+                                @else
+                                    -
+                                @endif
+                            </p>
                         </div>
 
                         <div>
-                            <label for="message" class="block text-sm font-medium text-gray-700 mb-2">Message</label>
-                            <textarea name="message" id="message" rows="5" required
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
+                            <p class="text-sm font-semibold text-gray-500 uppercase mb-1">Jam Operasional</p>
+                            <p class="text-gray-800">
+                                {{ theme_config('working_hours.days', 'Senin - Sabtu') }} &bull;
+                                {{ theme_config('working_hours.hours', '07:00 - 15:00 WIB') }}
+                            </p>
                         </div>
+                    </div>
 
-                        <button type="submit"
-                            class="w-full bg-blue-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-blue-700 transition-colors">
-                            Send Message
-                        </button>
-                    </form>
+                    @php($contactWhatsapp = theme_config('whatsapp'))
+                    @if ($contactWhatsapp)
+                        <a href="https://wa.me/{{ ltrim($contactWhatsapp, '+') }}" target="_blank" rel="noopener"
+                            class="mt-8 inline-flex items-center justify-center w-full bg-green-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-green-700 transition-colors">
+                            <i class="fab fa-whatsapp mr-2"></i> Chat via WhatsApp
+                        </a>
+                    @endif
+
+                    <p class="mt-6 text-sm text-gray-500">
+                        Formulir pesan online belum tersedia. Silakan hubungi kami melalui telepon, email, atau
+                        WhatsApp di atas.
+                    </p>
                 </div>
             </div>
         </div>

@@ -17,12 +17,16 @@
                                 <i class="fas fa-arrow-left mr-1"></i> Kembali
                             </a>
 
+                            {{-- Tombol Cetak disembunyikan sementara: fokus dulu ke penomoran surat.
+                                 Hidupkan lagi (hapus pembungkus komentar ini) bila fitur cetak sudah siap dipakai.
+                                 Route `admin.letters.out.print` + permission `surat.out.print` TETAP ADA.
                             @can('surat.out.print')
                                 <a href="{{ route('admin.letters.out.print', $letter) }}" target="_blank"
                                     class="inline-flex items-center bg-slate-600 text-white px-3 py-2 rounded-lg text-sm hover:bg-slate-700 transition-colors">
                                     <i class="fas fa-print mr-2"></i> Cetak
                                 </a>
                             @endcan
+                            --}}
 
                             @can('surat.out.edit')
                                 <a href="{{ route('admin.letters.out.edit', $letter) }}"

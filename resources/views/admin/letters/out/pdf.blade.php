@@ -71,10 +71,29 @@
 </head>
 
 <body>
+    {{-- KOP Surat — 3-tier resolution:
+         1. theme_config() dari tema aktif (DB theme_settings > config/themes/{theme}.php)
+         2. config('app.name') sebagai fallback nama sekolah
+         3. string statis terakhir bila semuanya kosong --}}
+    @php
+        $kopName = theme_config('name') ?: config('app.name');
+        $kopAddress = theme_config('address');
+        $kopPhone = theme_config('phone');
+        $kopEmail = theme_config('email');
+        $kopHeadmaster = theme_config('kepala_sekolah.name');
+    @endphp
+
     <div class="header">
-        <h1>KOP SURAT SEKOLAH</h1>
-        <h2>SMK NEGERI CONTOH</h2>
-        <p>Jalan Pendidikan No. 123, Kota Pelajar, Telp. (021) 123456</p>
+        <h2>{{ $kopName ?: 'KOP SURAT SEKOLAH' }}</h2>
+        <p>
+            {{ $kopAddress ?: 'Alamat sekolah belum diatur' }}
+            @if ($kopPhone)
+                &bull; Telp. {{ $kopPhone }}
+            @endif
+            @if ($kopEmail)
+                &bull; {{ $kopEmail }}
+            @endif
+        </p>
     </div>
 
     <div class="content">
@@ -120,8 +139,7 @@
 
         <div class="signature">
             <p>Hormat Kami,<br>Kepala Sekolah</p>
-            <div class="signature-name">Nama Kepala Sekolah</div>
-            <div>NIP. 19800101 200001 1 001</div>
+            <div class="signature-name">{{ $kopHeadmaster ?: 'Kepala Sekolah' }}</div>
         </div>
     </div>
 </body>
