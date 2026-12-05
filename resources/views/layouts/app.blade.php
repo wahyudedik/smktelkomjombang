@@ -102,6 +102,12 @@
         </main>
     </div>
 
+    <!-- Konfirmasi destruktif global: native <dialog> + Alpine.js (tanpa dependency/CSP baru) -->
+    <x-confirm-modal />
+
+    <!-- Toast global pengganti alert() native (vanilla JS, tanpa dependency) -->
+    <x-app-toast />
+
     <!-- Additional Scripts -->
     @stack('scripts')
 

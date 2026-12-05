@@ -229,7 +229,7 @@
                                 showError('Maksimal 2 Pilihan',
                                     'Anda dapat memilih maksimal 2 pasangan calon. Silakan hapus salah satu centangan terlebih dahulu.');
                             } else {
-                                alert('Anda dapat memilih maksimal 2 pasangan calon.');
+                                appAlert('Anda dapat memilih maksimal 2 pasangan calon.', 'error');
                             }
                         }
                         updateCounter();
@@ -248,7 +248,7 @@
                     if (typeof showError !== 'undefined') {
                         showError('Belum Ada Pilihan', 'Silakan pilih minimal satu pasangan calon.');
                     } else {
-                        alert('Silakan pilih minimal satu pasangan calon.');
+                        appAlert('Silakan pilih minimal satu pasangan calon.', 'error');
                     }
                     return;
                 }
@@ -264,7 +264,7 @@
                     if (typeof showError !== 'undefined') {
                         showError('Belum Ada Pilihan', 'Silakan pilih satu pasangan calon terlebih dahulu.');
                     } else {
-                        alert('Silakan pilih satu pasangan calon terlebih dahulu.');
+                        appAlert('Silakan pilih satu pasangan calon terlebih dahulu.', 'error');
                     }
                     return;
                 }
@@ -272,20 +272,36 @@
                     'Setelah dikirim, pilihan tidak dapat diubah lagi. Kirim suara Anda sekarang?';
             @endif
 
-            // Helper global showConfirm/showError tersedia dari resources/js/app.js (SweetAlert2)
+            // Submit form voting secara EKSPLISIT — jangan querySelector generik
+            var votingForm = document.getElementById('voting-form');
+
+            function submitVotingForm() {
+                if (votingForm) {
+                    votingForm.submit();
+                }
+            }
+
+            // Jalur utama: helper SweetAlert (jika app.js dimuat).
+            // Fallback: modal konfirmasi aplikasi `<x-confirm-modal />` — BUKAN confirm() native.
             if (typeof showConfirm !== 'undefined') {
                 showConfirm('Konfirmasi Pilihan', confirmMessage, 'Ya, Kirim Suara', 'Batal')
                     .then((result) => {
                         if (result.isConfirmed) {
-                            // Submit form voting secara EKSPLISIT — jangan querySelector generik
-                            var votingForm = document.getElementById('voting-form');
-                            if (votingForm) {
-                                votingForm.submit();
-                            }
+                            submitVotingForm();
                         }
                     });
-            } else if (confirm(confirmMessage)) {
-                document.getElementById('voting-form').submit();
+            } else if (typeof window.askConfirm === 'function') {
+                window.askConfirm({
+                    title: 'Konfirmasi Pilihan',
+                    message: confirmMessage,
+                    confirmLabel: 'Ya, Kirim Suara',
+                    cancelLabel: 'Batal',
+                    variant: 'primary'
+                }).then(function (ok) {
+                    if (ok) {
+                        submitVotingForm();
+                    }
+                });
             }
         }
     </script>

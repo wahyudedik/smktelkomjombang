@@ -1532,11 +1532,18 @@
             heroImagesInput.addEventListener('change', function(e) {
                 const files = e.target.files;
                 if (files.length > 5) {
-                    // Use SweetAlert if available, otherwise use alert
+                    // Notifikasi memakai helper aplikasi (bukan alert() native).
                     if (typeof showError !== 'undefined') {
                         showError('Error!', 'Maksimal 5 gambar untuk hero carousel');
                     } else {
-                        alert('Maksimal 5 gambar untuk hero carousel');
+                        let inlineError = document.getElementById('hero-images-inline-error');
+                        if (!inlineError) {
+                            inlineError = document.createElement('p');
+                            inlineError.id = 'hero-images-inline-error';
+                            inlineError.className = 'text-sm text-red-600 mt-2';
+                            heroImagesInput.parentElement.appendChild(inlineError);
+                        }
+                        inlineError.textContent = 'Maksimal 5 gambar untuk hero carousel';
                     }
                     e.target.value = '';
                     return;
@@ -1670,26 +1677,8 @@
             });
         })();
 
-        // Handle form reset confirmation with SweetAlert
-        const resetForm = document.querySelector('form[action*="reset"]');
-        if (resetForm) {
-            resetForm.addEventListener('submit', function(e) {
-                e.preventDefault();
-                const form = this;
-                const confirmMessage = form.getAttribute('data-confirm') || 'Apakah Anda yakin ingin mengembalikan semua setting ke default? Tindakan ini tidak dapat dibatalkan.';
-
-                if (typeof showConfirm !== 'undefined') {
-                    showConfirm('Konfirmasi Reset', confirmMessage, 'Ya, Reset', 'Batal').then((result) => {
-                        if (result.isConfirmed) {
-                            form.submit();
-                        }
-                    });
-                } else {
-                    if (confirm(confirmMessage)) {
-                        form.submit();
-                    }
-                }
-            });
-        }
+        // Konfirmasi reset ditangani GLOBAL oleh <x-confirm-modal /> lewat atribut
+        // `data-confirm` pada form (lihat form reset di atas). Handler manual +
+        // `confirm()` native dihapus agar dialog tidak dobel.
     </script>
 </x-app-layout>

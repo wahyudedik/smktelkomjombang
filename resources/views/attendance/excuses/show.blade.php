@@ -107,10 +107,13 @@
                 <div class="p-6">
                     <div class="flex flex-col md:flex-row items-start md:items-center space-y-4 md:space-y-0 md:space-x-4">
                         <!-- Approve -->
-                        <form method="POST" action="{{ route('admin.absensi.excuses.approve', $excuse) }}" class="flex-shrink-0">
+                        <form method="POST" action="{{ route('admin.absensi.excuses.approve', $excuse) }}" class="flex-shrink-0"
+                            data-confirm="Setujui izin ini?"
+                            data-confirm-title="Setujui Izin"
+                            data-confirm-label="Ya, Setujui"
+                            data-confirm-variant="primary">
                             @csrf
-                            <button type="submit" class="btn bg-green-600 hover:bg-green-700 text-white"
-                                onclick="return confirm('Setujui izin ini?')">
+                            <button type="submit" class="btn bg-green-600 hover:bg-green-700 text-white">
                                 ✅ Setujui
                             </button>
                         </form>
@@ -121,7 +124,11 @@
                                 ❌ Tolak
                             </button>
                             <div x-show="showReject" x-cloak class="mt-4">
-                                <form method="POST" action="{{ route('admin.absensi.excuses.reject', $excuse) }}">
+                                <form method="POST" action="{{ route('admin.absensi.excuses.reject', $excuse) }}"
+                                    data-confirm="Tolak izin ini?"
+                                    data-confirm-title="Tolak Izin"
+                                    data-confirm-label="Ya, Tolak"
+                                    data-confirm-variant="danger">
                                     @csrf
                                     <div class="mb-3">
                                         <label class="block text-sm font-medium text-slate-700">Alasan Penolakan <span class="text-red-500">*</span></label>
@@ -129,8 +136,7 @@
                                             placeholder="Jelaskan alasan penolakan..." required></textarea>
                                     </div>
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <button type="submit" class="btn bg-red-600 hover:bg-red-700 text-white text-sm"
-                                            onclick="return confirm('Tolak izin ini?')">Konfirmasi Tolak</button>
+                                        <button type="submit" class="btn bg-red-600 hover:bg-red-700 text-white text-sm">Konfirmasi Tolak</button>
                                         <button type="button" @click="showReject = false" class="btn btn-secondary text-sm">Batal</button>
                                     </div>
                                 </form>

@@ -206,7 +206,10 @@
                                                 <form action="{{ route('admin.log-monitoring.delete', $log['name']) }}"
                                                       method="POST"
                                                       class="inline"
-                                                      onsubmit="return confirm('Apakah Anda yakin ingin menghapus log file {{ $log['name'] }}?')">
+                                                      data-confirm="Apakah Anda yakin ingin menghapus log file {{ $log['name'] }}? Tindakan ini tidak dapat dibatalkan."
+                                                      data-confirm-title="Hapus Log File"
+                                                      data-confirm-label="Ya, Hapus"
+                                                      data-confirm-variant="danger">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit"

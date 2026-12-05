@@ -57,6 +57,9 @@
             &copy; {{ date('Y') }} {{ theme_config('name', config('app.name')) }} — Sistem Pemilihan OSIS Online
         </div>
     </footer>
+
+    <x-confirm-modal />
+    <x-app-toast />
 </body>
 
 </html>

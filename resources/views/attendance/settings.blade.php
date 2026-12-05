@@ -30,7 +30,10 @@
         {{-- Action Buttons --}}
         <div class="flex flex-wrap gap-2 mb-6">
             <form method="POST" action="{{ route('admin.absensi.settings.reset') }}" class="inline"
-                onsubmit="return confirm('Reset semua pengaturan ke default? Pengaturan yang sudah diubah akan hilang.');">
+                data-confirm="Reset semua pengaturan ke default? Pengaturan yang sudah diubah akan hilang."
+                data-confirm-title="Reset Pengaturan Absensi"
+                data-confirm-label="Ya, Reset"
+                data-confirm-variant="danger">
                 @csrf
                 <button type="submit" class="btn btn-danger text-sm">
                     <i class="fas fa-undo mr-1"></i> Reset Semua ke Default

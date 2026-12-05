@@ -77,7 +77,10 @@
                 @endcan
                 @can('berita.delete')
                     <form action="{{ route('admin.berita.destroy', $berita) }}" method="POST"
-                        onsubmit="return confirm('Yakin ingin menghapus berita ini?')">
+                        data-confirm="Yakin ingin menghapus berita ini? Tindakan ini tidak dapat dibatalkan."
+                        data-confirm-title="Hapus Berita"
+                        data-confirm-label="Ya, Hapus"
+                        data-confirm-variant="danger">
                         @csrf
                         @method('DELETE')
                         <button type="submit" class="btn btn-danger">

@@ -91,9 +91,13 @@
                                 <td class="px-6 py-4 whitespace-nowrap text-sm space-x-2">
                                     <a href="{{ route('admin.absensi.excuses.show', $excuse) }}" class="text-blue-600 hover:text-blue-800 text-xs font-medium">Detail</a>
                                     @if ($excuse->status === 'pending')
-                                        <form method="POST" action="{{ route('admin.absensi.excuses.approve', $excuse) }}" class="inline">
+                                        <form method="POST" action="{{ route('admin.absensi.excuses.approve', $excuse) }}" class="inline"
+                                            data-confirm="Setujui izin ini?"
+                                            data-confirm-title="Setujui Izin"
+                                            data-confirm-label="Ya, Setujui"
+                                            data-confirm-variant="primary">
                                             @csrf
-                                            <button type="submit" class="text-green-600 hover:text-green-800 text-xs font-medium" onclick="return confirm('Setujui izin ini?')">Setuju</button>
+                                            <button type="submit" class="text-green-600 hover:text-green-800 text-xs font-medium">Setuju</button>
                                         </form>
                                         <a href="{{ route('admin.absensi.excuses.edit', $excuse) }}" class="text-yellow-600 hover:text-yellow-800 text-xs font-medium">Edit</a>
                                     @endif

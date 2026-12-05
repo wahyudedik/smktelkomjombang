@@ -424,7 +424,7 @@
                             if (typeof showError !== 'undefined') {
                                 showError('Validasi Gagal', 'Minimal satu barang harus dipilih!');
                             } else {
-                                alert('Minimal satu barang harus dipilih!');
+                                appAlert('Minimal satu barang harus dipilih!', 'error');
                             }
                             return;
                         }
@@ -440,14 +440,14 @@
                         // Check if Sweet Alert functions are available
                         if (typeof showError === 'undefined' || typeof showLoading === 'undefined') {
                             console.warn('Sweet Alert functions not available, using fallback');
-                            // Fallback to alert if Sweet Alert not available
+                            // Fallback memakai toast aplikasi (bukan alert() native)
                             if (!this.kodeSumberDana) {
-                                alert('Kode sumber dana harus diisi!');
+                                appAlert('Kode sumber dana harus diisi!', 'error');
                                 return;
                             }
                             const hasBarang = this.barangs.some(b => b.barang_id && b.barang_id !== '');
                             if (!hasBarang) {
-                                alert('Minimal satu barang harus dipilih!');
+                                appAlert('Minimal satu barang harus dipilih!', 'error');
                                 return;
                             }
                         } else {
@@ -479,7 +479,7 @@
                                 if (typeof showError !== 'undefined') {
                                     showError('Error', 'Form tidak ditemukan. Silakan refresh halaman.');
                                 } else {
-                                    alert('Form tidak ditemukan. Silakan refresh halaman.');
+                                    appAlert('Form tidak ditemukan. Silakan refresh halaman.', 'error');
                                 }
                             }
                         }, 100);

@@ -262,7 +262,7 @@
                                 showError('Maksimal 2 Pilihan',
                                     'Guru dapat memilih maksimal 2 pasangan calon. Silakan hapus salah satu centangan terlebih dahulu.');
                             } else {
-                                alert('Guru dapat memilih maksimal 2 pasangan calon.');
+                                appAlert('Guru dapat memilih maksimal 2 pasangan calon.', 'error');
                             }
                         }
                         updateCounter();
@@ -281,7 +281,7 @@
                 if (typeof showError !== 'undefined') {
                     showError('Belum Ada Pilihan', 'Silakan pilih minimal satu pasangan calon.');
                 } else {
-                    alert('Silakan pilih minimal satu pasangan calon.');
+                    appAlert('Silakan pilih minimal satu pasangan calon.', 'error');
                 }
                 return;
             }
@@ -295,7 +295,7 @@
                 if (typeof showError !== 'undefined') {
                     showError('Belum Ada Pilihan', 'Silakan pilih satu pasangan calon terlebih dahulu.');
                 } else {
-                    alert('Silakan pilih satu pasangan calon terlebih dahulu.');
+                    appAlert('Silakan pilih satu pasangan calon terlebih dahulu.', 'error');
                 }
                 return;
             }

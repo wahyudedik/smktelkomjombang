@@ -464,7 +464,8 @@
                                 showError('{{ __('common.content_required') }}',
                                     '{{ __('common.please_enter_content') }}');
                             } else {
-                                alert('{{ __('common.content_required') }}. {{ __('common.please_enter_content') }}');
+                                appAlert('{{ __('common.content_required') }}. {{ __('common.please_enter_content') }}',
+                                    'error');
                             }
                             return false;
                         }

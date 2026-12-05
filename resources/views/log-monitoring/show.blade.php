@@ -187,7 +187,10 @@
             </a>
             <form action="{{ route('admin.log-monitoring.clear', $logData['filename']) }}"
                   method="POST"
-                  onsubmit="return confirm('Apakah Anda yakin ingin mengosongkan log file {{ $logData['filename'] }}? Semua isi log akan dihapus.')">
+                  data-confirm="Apakah Anda yakin ingin mengosongkan log file {{ $logData['filename'] }}? Semua isi log akan dihapus."
+                  data-confirm-title="Kosongkan Log File"
+                  data-confirm-label="Ya, Kosongkan"
+                  data-confirm-variant="danger">
                 @csrf
                 @method('DELETE')
                 <button type="submit"

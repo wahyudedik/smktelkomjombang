@@ -81,7 +81,10 @@
                                         </form>
                                         <form method="POST"
                                             action="{{ route('admin.absensi.devices.destroy', $device) }}"
-                                            onsubmit="return confirm('Yakin hapus device {{ $device->serial_number }}?')">
+                                            data-confirm="Yakin hapus device {{ $device->serial_number }}? Tindakan ini tidak dapat dibatalkan."
+                                            data-confirm-title="Hapus Device Absensi"
+                                            data-confirm-label="Ya, Hapus"
+                                            data-confirm-variant="danger">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="btn btn-danger">Hapus</button>

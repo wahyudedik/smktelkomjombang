@@ -220,7 +220,10 @@
 
                                         <form action="{{ route('admin.themes.seed-defaults', $themeKey) }}"
                                             method="POST"
-                                            onsubmit="return confirm('Import default settings dari config file? Data yang sudah ada tidak akan ditimpa.')">
+                                            data-confirm="Import default settings dari config file? Data yang sudah ada tidak akan ditimpa."
+                                            data-confirm-title="Import Default Settings"
+                                            data-confirm-label="Ya, Import"
+                                            data-confirm-variant="warning">
                                             @csrf
                                             <button type="submit"
                                                 class="inline-flex items-center px-3 py-1.5 bg-yellow-50 border border-yellow-300 rounded-md text-xs text-yellow-700 hover:bg-yellow-100 transition ease-in-out duration-150">
@@ -236,7 +239,10 @@
 
                                         <form action="{{ route('admin.themes.reset-defaults', $themeKey) }}"
                                             method="POST"
-                                            onsubmit="return confirm('⚠️ PERINGATAN: Semua pengaturan tema ini akan DIHAPUS dan diganti dengan default dari config file. Lanjutkan?')">
+                                            data-confirm="⚠️ PERINGATAN: Semua pengaturan tema ini akan DIHAPUS dan diganti dengan default dari config file. Lanjutkan?"
+                                            data-confirm-title="Reset Default Tema"
+                                            data-confirm-label="Ya, Reset"
+                                            data-confirm-variant="danger">
                                             @csrf
                                             <button type="submit"
                                                 class="inline-flex items-center px-3 py-1.5 bg-red-50 border border-red-300 rounded-md text-xs text-red-700 hover:bg-red-100 transition ease-in-out duration-150">

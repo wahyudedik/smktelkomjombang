@@ -100,7 +100,10 @@
                                                 @can('surat.out.delete')
                                                     <form action="{{ route('admin.letters.out.destroy', $letter->id) }}"
                                                         method="POST" class="inline"
-                                                        onsubmit="return confirm('Yakin ingin menghapus surat {{ $letter->letter_number ? addslashes($letter->letter_number) : '#' }}? Tindakan ini tidak dapat dibatalkan.');">
+                                                        data-confirm="Yakin ingin menghapus surat {{ $letter->letter_number ? addslashes($letter->letter_number) : '#' }}? Tindakan ini tidak dapat dibatalkan."
+                                                        data-confirm-title="Hapus Surat Keluar"
+                                                        data-confirm-label="Ya, Hapus"
+                                                        data-confirm-variant="danger">
                                                         @csrf
                                                         @method('DELETE')
                                                         <button type="submit" class="text-red-600 hover:text-red-800"

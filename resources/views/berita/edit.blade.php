@@ -213,7 +213,7 @@
                             quill.insertEmbed(range.index, 'image', data.location);
                         }
                     })
-                    .catch(() => alert('Upload gambar gagal.'));
+                    .catch(() => appAlert('Upload gambar gagal.', 'error'));
             };
         });
 

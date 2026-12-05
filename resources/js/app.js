@@ -42,11 +42,19 @@ if ('serviceWorker' in navigator) {
                                             window.location.reload();
                                         }
                                     });
-                            } else {
-                                // Fallback to confirm if showConfirm not available (shouldn't happen in normal usage)
-                                if (confirm('Update tersedia! Muat ulang halaman?')) {
-                                    window.location.reload();
-                                }
+                            } else if (typeof window.askConfirm === 'function') {
+                                // Fallback ke modal aplikasi `<x-confirm-modal />` (bukan confirm() native)
+                                window.askConfirm({
+                                    title: 'Update Tersedia',
+                                    message: 'Versi baru aplikasi tersedia. Muat ulang halaman?',
+                                    confirmLabel: 'Ya, Muat Ulang',
+                                    cancelLabel: 'Nanti',
+                                    variant: 'primary'
+                                }).then((ok) => {
+                                    if (ok) {
+                                        window.location.reload();
+                                    }
+                                });
                             }
                         }
                     });
@@ -473,72 +481,7 @@ window.closeLoading = function () {
     Swal.close();
 };
 
-// Initialize SweetAlert for forms with confirm attribute
-document.addEventListener('DOMContentLoaded', function () {
-    // Handle all forms with data-confirm attribute
-    document.querySelectorAll('form[data-confirm]').forEach(form => {
-        form.addEventListener('submit', function (e) {
-            e.preventDefault();
-            const message = this.dataset.confirm || 'Apakah Anda yakin?';
-
-            showConfirm('Konfirmasi', message, 'Ya', 'Batal').then((result) => {
-                if (result.isConfirmed) {
-                    this.submit();
-                }
-            });
-        });
-    });
-
-    // Replace all onclick with confirm() calls - More secure approach
-    document.querySelectorAll('[onclick*="confirm("]').forEach(element => {
-        const originalOnclick = element.getAttribute('onclick');
-        element.removeAttribute('onclick');
-
-        element.addEventListener('click', function (e) {
-            e.preventDefault();
-
-            // Extract confirm message
-            const match = originalOnclick.match(/confirm\(['"](.+?)['"]\)/);
-            const message = match ? match[1] : 'Apakah Anda yakin?';
-
-            showConfirm('Konfirmasi', message, 'Ya', 'Batal').then((result) => {
-                if (result.isConfirmed) {
-                    // Check if this is a form submit button or inside a form
-                    const form = element.closest('form');
-                    if (form) {
-                        form.submit();
-                    } else {
-                        // For links, try to extract href and navigate
-                        const href = element.getAttribute('href');
-                        if (href && href !== '#') {
-                            window.location.href = href;
-                        } else {
-                            // Try to extract function call from onclick
-                            const functionMatch = originalOnclick.match(/(\w+)\s*\(/);
-                            if (functionMatch && window[functionMatch[1]]) {
-                                // Call the function if it exists globally
-                                const args = originalOnclick.match(/\((.*?)\)/);
-                                if (args && args[1]) {
-                                    const argValues = args[1].split(',').map(arg => {
-                                        arg = arg.trim();
-                                        // Remove quotes if present
-                                        if ((arg.startsWith("'") && arg.endsWith("'")) ||
-                                            (arg.startsWith('"') && arg.endsWith('"'))) {
-                                            return arg.slice(1, -1);
-                                        }
-                                        // Try to parse as number
-                                        const num = Number(arg);
-                                        return isNaN(num) ? arg : num;
-                                    });
-                                    window[functionMatch[1]](...argValues);
-                                } else {
-                                    window[functionMatch[1]]();
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-        });
-    });
-});
+// Konfirmasi destruktif (form/link bertanda `data-confirm`) kini ditangani SATU pintu
+// oleh komponen global `<x-confirm-modal />` (native <dialog> + Alpine.js) yang di-render
+// di layout. Handler SweetAlert lama dihapus agar dialog tidak muncul dua kali.
+// Helper toast di atas (`showAlert`, `showSuccess`, `showError`) tetap dipakai.

@@ -112,13 +112,14 @@
 
                     const data = await response.json();
                     const label = (data.status || (data.success ? 'online' : 'offline')).toUpperCase();
+                    // Toast aplikasi (bukan alert() native)
                     if (data.success) {
-                        alert('✓ [' + label + '] ' + data.message);
+                        appToast('✓ [' + label + '] ' + data.message, 'success');
                     } else {
-                        alert('✗ [' + label + '] ' + data.message);
+                        appToast('✗ [' + label + '] ' + data.message, 'error');
                     }
                 } catch (error) {
-                    alert('Error: ' + error.message);
+                    appToast('Error: ' + error.message, 'error');
                 } finally {
                     btn.disabled = false;
                     btn.textContent = 'Test Connection';

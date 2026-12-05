@@ -144,9 +144,13 @@
                     </div>
 
                     <div class="flex flex-col sm:flex-row gap-3 pt-2">
+                        {{-- Validasi literal "RESET" tetap ditangani server (in:RESET) di atas modal ini --}}
                         <button type="submit"
                             class="inline-flex items-center justify-center bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition-colors"
-                            onclick="return confirm('Yakin ingin melakukan reset counter? Nomor surat yang sudah terbit tidak berubah, tetapi nomor berikutnya bisa kembar bila periode sudah terpakai.');">
+                            data-confirm="Yakin ingin melakukan reset counter? Nomor surat yang sudah terbit tidak berubah, tetapi nomor berikutnya bisa kembar bila periode sudah terpakai."
+                            data-confirm-title="Reset Counter Nomor Surat"
+                            data-confirm-label="Ya, Reset Counter"
+                            data-confirm-variant="danger">
                             <i class="fas fa-rotate-left mr-2"></i>Lakukan Reset
                         </button>
                         <a href="{{ route('admin.letters.settings.index') }}"

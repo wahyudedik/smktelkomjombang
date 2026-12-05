@@ -276,12 +276,15 @@
                                                 @endcan
                                                 @if ($guest->status === 'check_in')
                                                     @can('buku-tamu.checkout')
-                                                        <form method="POST" action="{{ route('admin.buku-tamu.checkout', $guest) }}" class="inline">
+                                                        <form method="POST" action="{{ route('admin.buku-tamu.checkout', $guest) }}" class="inline"
+                                                            data-confirm="Check-out tamu ini?"
+                                                            data-confirm-title="Check-Out Tamu"
+                                                            data-confirm-label="Ya, Check-Out"
+                                                            data-confirm-variant="warning">
                                                             @csrf
                                                             <button type="submit"
                                                                 class="inline-flex items-center gap-1 text-orange-600 hover:text-orange-800 hover:bg-orange-50 px-2 py-1 rounded-md transition-colors duration-150"
-                                                                title="Check-out"
-                                                                onclick="return confirm('Check-out tamu ini?')">
+                                                                title="Check-out">
                                                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                                                                 </svg>
@@ -292,13 +295,16 @@
                                                 @endif
                                                 @can('buku-tamu.delete')
                                                     <form method="POST" action="{{ route('admin.buku-tamu.destroy', $guest) }}" class="inline"
-                                                        id="delete-form-{{ $guest->id }}">
+                                                        id="delete-form-{{ $guest->id }}"
+                                                        data-confirm="Hapus data buku tamu ini? Tindakan ini tidak dapat dibatalkan."
+                                                        data-confirm-title="Hapus Buku Tamu"
+                                                        data-confirm-label="Ya, Hapus"
+                                                        data-confirm-variant="danger">
                                                         @csrf
                                                         @method('DELETE')
-                                                        <button type="button"
+                                                        <button type="submit"
                                                             class="inline-flex items-center gap-1 text-red-600 hover:text-red-800 hover:bg-red-50 px-2 py-1 rounded-md transition-colors duration-150"
-                                                            title="Hapus"
-                                                            onclick="confirmDelete({{ $guest->id }})">
+                                                            title="Hapus">
                                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                                             </svg>
@@ -329,22 +335,7 @@
         </div>
     </div>
 
-    <script>
-        function confirmDelete(id) {
-            Swal.fire({
-                title: 'Hapus Data?',
-                text: 'Data yang dihapus tidak dapat dikembalikan',
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonColor: '#d33',
-                confirmButtonText: 'Ya, Hapus!'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    document.getElementById('delete-form-' + id).submit();
-                }
-            });
-        }
-    </script>
+    {{-- Konfirmasi hapus kini ditangani global oleh <x-confirm-modal /> via data-confirm --}}
 
     @if (session('success'))
         <script>

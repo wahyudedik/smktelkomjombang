@@ -156,7 +156,24 @@ function handleContactSubmit(e) {
     var submitter = e.submitter;
 
     if (!name || !email || !message) {
-        alert('Mohon lengkapi nama, email, dan pesan.');
+        // Notifikasi memakai toast aplikasi (bukan alert() native)
+        if (typeof window.appToast === 'function') {
+            window.appToast('Mohon lengkapi nama, email, dan pesan.', 'warning');
+        } else {
+            var inline = document.getElementById('contact-form-inline-message');
+            if (!inline) {
+                inline = document.createElement('p');
+                inline.id = 'contact-form-inline-message';
+                inline.className = 'text-danger mt-2 mb-0 small';
+                var wrap = document.getElementById('contactName');
+                if (wrap && wrap.parentElement && wrap.parentElement.parentElement) {
+                    wrap.parentElement.parentElement.appendChild(inline);
+                }
+            }
+            if (inline) {
+                inline.textContent = 'Mohon lengkapi nama, email, dan pesan.';
+            }
+        }
         return false;
     }
 

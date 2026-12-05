@@ -24,11 +24,14 @@
                                 </a>
                             @endcan
                             @can('buku-tamu.checkout')
-                                <form method="POST" action="{{ route('admin.buku-tamu.checkout', $guest) }}" class="inline">
+                                <form method="POST" action="{{ route('admin.buku-tamu.checkout', $guest) }}" class="inline"
+                                    data-confirm="Check-out tamu ini?"
+                                    data-confirm-title="Check-Out Tamu"
+                                    data-confirm-label="Ya, Check-Out"
+                                    data-confirm-variant="warning">
                                     @csrf
                                     <button type="submit"
-                                        class="bg-orange-500 hover:bg-orange-700 text-white font-bold py-2 px-3 lg:px-4 rounded text-sm"
-                                        onclick="return confirm('Check-out tamu ini?')">
+                                        class="bg-orange-500 hover:bg-orange-700 text-white font-bold py-2 px-3 lg:px-4 rounded text-sm">
                                         Check-Out
                                     </button>
                                 </form>
@@ -263,11 +266,14 @@
                                 </a>
                             @endcan
                             @can('buku-tamu.checkout')
-                                <form method="POST" action="{{ route('admin.buku-tamu.checkout', $guest) }}" class="inline">
+                                <form method="POST" action="{{ route('admin.buku-tamu.checkout', $guest) }}" class="inline"
+                                    data-confirm="Check-out tamu ini?"
+                                    data-confirm-title="Check-Out Tamu"
+                                    data-confirm-label="Ya, Check-Out"
+                                    data-confirm-variant="warning">
                                     @csrf
                                     <button type="submit"
-                                        class="bg-orange-500 hover:bg-orange-700 text-white font-bold py-2 px-4 rounded"
-                                        onclick="return confirm('Check-out tamu ini?')">
+                                        class="bg-orange-500 hover:bg-orange-700 text-white font-bold py-2 px-4 rounded">
                                         Check-Out
                                     </button>
                                 </form>
@@ -275,12 +281,15 @@
                         @endif
                         @can('buku-tamu.delete')
                             <form method="POST" action="{{ route('admin.buku-tamu.destroy', $guest) }}" class="inline"
-                                id="delete-form">
+                                id="delete-form"
+                                data-confirm="Hapus data buku tamu ini? Tindakan ini tidak dapat dibatalkan."
+                                data-confirm-title="Hapus Buku Tamu"
+                                data-confirm-label="Ya, Hapus"
+                                data-confirm-variant="danger">
                                 @csrf
                                 @method('DELETE')
-                                <button type="button"
-                                    class="bg-red-500 hover:bg-red-700 text-white font-bold py-2 px-4 rounded"
-                                    onclick="confirmDelete()">Hapus</button>
+                                <button type="submit"
+                                    class="bg-red-500 hover:bg-red-700 text-white font-bold py-2 px-4 rounded">Hapus</button>
                             </form>
                         @endcan
                     </div>
@@ -289,22 +298,7 @@
         </div>
     </div>
 
-    <script>
-        function confirmDelete() {
-            Swal.fire({
-                title: 'Hapus Data?',
-                text: 'Data yang dihapus tidak dapat dikembalikan',
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonColor: '#d33',
-                confirmButtonText: 'Ya, Hapus!'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    document.getElementById('delete-form').submit();
-                }
-            });
-        }
-    </script>
+    {{-- Konfirmasi hapus kini ditangani global oleh <x-confirm-modal /> via data-confirm --}}
 
     @if (session('success'))
         <script>

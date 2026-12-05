@@ -165,11 +165,14 @@
 
             <!-- Actions -->
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <form action="{{ route('admin.notifications.preferences.reset') }}" method="POST" class="inline">
+                <form action="{{ route('admin.notifications.preferences.reset') }}" method="POST" class="inline"
+                    data-confirm="Reset pengaturan notifikasi ke default?"
+                    data-confirm-title="Reset Pengaturan Notifikasi"
+                    data-confirm-label="Ya, Reset"
+                    data-confirm-variant="warning">
                     @csrf
                     @method('POST')
-                    <button type="submit" class="px-4 py-2 text-sm text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 transition"
-                        onclick="return confirm('Reset pengaturan ke default?')">
+                    <button type="submit" class="px-4 py-2 text-sm text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 transition">
                         🔄 Reset ke Default
                     </button>
                 </form>

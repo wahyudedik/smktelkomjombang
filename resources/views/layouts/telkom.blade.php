@@ -495,6 +495,9 @@
         });
     </script>
 
+    <x-confirm-modal />
+    <x-app-toast />
+
     <!-- Additional Scripts -->
     @stack('scripts')
 </body>

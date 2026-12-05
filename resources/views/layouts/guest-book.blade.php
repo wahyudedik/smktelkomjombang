@@ -63,6 +63,9 @@
 <body class="font-sans text-gray-900 antialiased">
     {{ $slot }}
 
+    <x-confirm-modal />
+    <x-app-toast />
+
     <!-- Additional Scripts -->
     @stack('scripts')
 </body>

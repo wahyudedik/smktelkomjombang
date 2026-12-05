@@ -27,6 +27,9 @@
 
 <body class="font-sans text-gray-900 antialiased">
     {{ $slot }}
+
+    <x-confirm-modal />
+    <x-app-toast />
 </body>
 
 </html>

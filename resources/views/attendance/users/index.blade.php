@@ -14,7 +14,10 @@
                     Import Excel
                 </a>
                 <form method="POST" action="{{ route('admin.absensi.users.auto-map') }}" style="display: inline;"
-                    onsubmit="return confirm('Auto-map akan membuat identity untuk semua siswa/guru yang belum punya mapping. Lanjutkan?')">
+                    data-confirm="Auto-map akan membuat identity untuk semua siswa/guru yang belum punya mapping. Lanjutkan?"
+                    data-confirm-title="Auto-Map User Absensi"
+                    data-confirm-label="Ya, Lanjutkan"
+                    data-confirm-variant="warning">
                     @csrf
                     <button type="submit"
                         class="inline-flex items-center px-4 py-2 bg-amber-500 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-amber-600 focus:bg-amber-600 active:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 transition ease-in-out duration-150">
@@ -141,7 +144,11 @@
                                 <td class="px-6 py-4 whitespace-nowrap text-sm space-x-2">
                                     <a href="{{ route('admin.absensi.users.edit', $u) }}" class="btn btn-sm btn-secondary">Edit</a>
                                     <a href="{{ route('admin.absensi.users.sync-status', $u) }}" class="btn btn-sm btn-secondary">Status</a>
-                                    <form method="POST" action="{{ route('admin.absensi.users.destroy', $u) }}" style="display: inline;" onsubmit="return confirm('Yakin hapus?')">
+                                    <form method="POST" action="{{ route('admin.absensi.users.destroy', $u) }}" style="display: inline;"
+                                        data-confirm="Yakin ingin menghapus user absensi ini? Tindakan ini tidak dapat dibatalkan."
+                                        data-confirm-title="Hapus User Absensi"
+                                        data-confirm-label="Ya, Hapus"
+                                        data-confirm-variant="danger">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="btn btn-sm btn-danger">Hapus</button>
