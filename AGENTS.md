@@ -95,7 +95,7 @@ routes/
 └── modules/                   # Definisi route per domain (URUTAN PENTING)
     ├── public.php             # 21 route — landing, publik, absensi swalayan
     ├── api-webhooks.php       # 8 route — Instagram webhook + iClock
-    ├── letters.php            # 28 route — e-surat (masuk/keluar/setting nomor/format)
+    ├── letters.php            # 30 route — e-surat (masuk/keluar/setting nomor/format/akses berkas)
     ├── attendance.php         # 53 route — absensi admin
     ├── admin-core.php         # 128 route — dashboard, superadmin, role/permission, settings, notifikasi
     ├── students.php           # 64 route — guru, siswa, kelulusan, jadwal
@@ -344,7 +344,7 @@ Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis
 | -------- | ------- | ------------------ | --------- |
 | 1 | [`public.php`](routes/modules/public.php) | 21 | Landing, `/telkom`, `/maudu`, `/theme/{theme}`, `/welcome`, e-lulus publik, kegiatan, locale, absensi swalayan, buku tamu publik, `/offline` |
 | 2 | [`api-webhooks.php`](routes/modules/api-webhooks.php) | 8 | Instagram OAuth callback + webhook, ZKTeco iClock (`cdata`, `getrequest`, `devicecmd`) + debug |
-| 3 | [`letters.php`](routes/modules/letters.php) | 28 | E-surat masuk/keluar/format (`Route::resource('formats')`) + setting & reset nomor (`settings`, `settings/reset`) + `edit-number` |
+| 3 | [`letters.php`](routes/modules/letters.php) | 30 | E-surat masuk/keluar/format (`Route::resource('formats')`) + setting & reset nomor (`settings`, `settings/reset`) + `edit-number` + akses berkas ber-guard `out/{letter}/file` & `in/{letter}/file` |
 | 4 | [`attendance.php`](routes/modules/attendance.php) | 53 | Absensi admin, device, mapping, report, excuses, biometric, export |
 | 5 | [`admin-core.php`](routes/modules/admin-core.php) | 128 | Dashboard, profil, superadmin, permissions, role, settings, tema, analytics, log, notifikasi, push, user-management, role-permissions, email verify |
 | 6 | [`students.php`](routes/modules/students.php) | 64 | Guru, siswa, kelulusan, jadwal pelajaran (admin + siswa) |
@@ -353,11 +353,13 @@ Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis
 | 9 | [`content.php`](routes/modules/content.php) | 71 | CMS pages, events, buku tamu, testimoni, Instagram admin, berita, docs, testimoni publik |
 | — | [`auth.php`](routes/auth.php) | 16 + 14 (resource expansion) | Breeze auth — route `register` dikomentari |
 
-**Total terverifikasi: 508 route** (478 deklarasi eksplisit + 16 auth + 14 hasil ekspansi `Route::resource`).
+**Total terverifikasi: 510 route** (480 deklarasi eksplisit + 16 auth + 14 hasil ekspansi `Route::resource`).
 
 > Kenaikan 491 → 492 berasal dari perbaikan bug duplikasi route name `admin.sarpras.reports`: route [`SarprasController::reports()`](app/Http/Controllers/SarprasController.php) dipindah ke URI `admin/sarpras/reports/overview` dengan name `admin.sarpras.reports.overview` sehingga kedua route kini hidup berdampingan.
 >
 > Kenaikan 492 → **508** berasal dari enhancement modul surat FASE 1–4 (2026-12-05): [`letters.php`](routes/modules/letters.php) naik dari **12 → 28 route** (+16 = 5 route CRUD surat keluar, 3 route CRUD surat masuk, 3 route setting/reset nomor, 3 route edit nomor, 2 route upload/print yang sudah dihitung ulang dalam deklarasi). Rincian: 12 route surat keluar + 7 route surat masuk + 3 route setting + 6 route format = **28**.
+>
+> Kenaikan 508 → **510** berasal dari R12 (2026-12-05): `admin.letters.out.file` (`GET admin/surat/out/{letter}/file`) dan `admin.letters.in.file` (`GET admin/surat/in/{letter}/file`) ditambahkan ke [`letters.php`](routes/modules/letters.php) sehingga modul surat menjadi **30 route**. Verifikasi terukur: `php artisan route:list --path=admin/surat` mencetak `Showing [30] routes` (13 surat keluar + 8 surat masuk + 3 setting + 6 format).
 
 > ⚠️ **URUTAN `require` TIDAK BOLEH DIUBAH.** Urutan modul mencerminkan urutan registrasi saat [`routes/web.php`](routes/web.php) masih monolit. Laravel memilih route pertama yang cocok, sehingga menukar urutan bisa membuat wildcard (mis. `admin/pages/{page}`) menelan URI statis modul lain.
 
@@ -365,16 +367,16 @@ Middleware [`SecurityHeaders`](app/Http/Middleware/SecurityHeaders.php) otomatis
 
 ## 📨 Modul Surat (E-Surat)
 
-Modul surat menempati **28 route** di [`routes/modules/letters.php`](routes/modules/letters.php) (12 surat keluar + 7 surat masuk + 3 setting nomor + 6 format surat). Controller: [`LetterOutController`](app/Http/Controllers/LetterOutController.php), [`LetterInController`](app/Http/Controllers/LetterInController.php), [`LetterNumberSettingController`](app/Http/Controllers/LetterNumberSettingController.php), [`LetterFormatController`](app/Http/Controllers/LetterFormatController.php).
+Modul surat menempati **30 route** di [`routes/modules/letters.php`](routes/modules/letters.php) (13 surat keluar + 8 surat masuk + 3 setting nomor + 6 format surat). Verifikasi terukur: `php artisan route:list --path=admin/surat` → `Showing [30] routes`. Controller: [`LetterOutController`](app/Http/Controllers/LetterOutController.php), [`LetterInController`](app/Http/Controllers/LetterInController.php), [`LetterNumberSettingController`](app/Http/Controllers/LetterNumberSettingController.php), [`LetterFormatController`](app/Http/Controllers/LetterFormatController.php).
 
 ### Fitur yang tersedia (FASE 1–4, 2026-12-05)
 
 | # | Fitur | Implementasi |
 | --- | --- | --- |
-| 1 | **Kolom FILE + tombol "Lihat"** di daftar & detail surat keluar | [`out/index.blade.php`](resources/views/admin/letters/out/index.blade.php) (colspan 6→7), panel file di [`out/show.blade.php`](resources/views/admin/letters/out/show.blade.php) (Lihat File + Unduh, empty state "Upload Scan"). Pola URL: `asset('storage/' . $letter->file_path)` |
+| 1 | **Kolom FILE + tombol "Lihat"** di daftar & detail surat keluar | [`out/index.blade.php`](resources/views/admin/letters/out/index.blade.php) (colspan 6→7), panel file di [`out/show.blade.php`](resources/views/admin/letters/out/show.blade.php) (Lihat File + Unduh, empty state "Upload Scan"). Pola URL (R12): `route('admin.letters.out.file', $letter->id)` — **bukan** lagi `asset('storage/' . $letter->file_path)` |
 | 2 | **CRUD surat keluar** | [`LetterOutController::edit/update/destroy`](app/Http/Controllers/LetterOutController.php) + [`out/edit.blade.php`](resources/views/admin/letters/out/edit.blade.php). Route: `out/{letter}/edit` (GET), `out/{letter}` (PUT), `out/{letter}` (DELETE). **Hard delete** (model `Letter` TIDAK memakai `SoftDeletes`) yang juga menghapus file fisik di disk `public` dan baris `LetterActivityLog`. Audit berbasis diff (hanya dicatat saat ada perubahan nyata) |
 | 3 | **Edit nomor surat yang sudah di-generate** | [`LetterOutController::editNumber/updateNumber`](app/Http/Controllers/LetterOutController.php) + [`out/edit-number.blade.php`](resources/views/admin/letters/out/edit-number.blade.php). Route: `out/{letter}/edit-number` (GET), `out/{letter}/number` (PUT). Validasi unik `Rule::unique('letters','letter_number')->ignore($id)->where(type)`; menyimpan `is_number_manual = true`; `original_letter_number` diisi **hanya jika masih kosong** (nomor asli tidak pernah ditimpa); `LetterActivityLog` action `number_edited` berisi nomor lama→baru + alasan. Memakai `forceFill()->save()` karena `$fillable` model sengaja tidak diubah |
-| 4 | **Setting & reset nomor surat** | [`LetterNumberSettingController`](app/Http/Controllers/LetterNumberSettingController.php) (`index/resetForm/reset`) + [`settings/index.blade.php`](resources/views/admin/letters/settings/index.blade.php) & [`settings/reset.blade.php`](resources/views/admin/letters/settings/reset.blade.php). Route: `settings`, `settings/reset` (GET), `settings/reset` (POST, `throttle:10,1`). Dilindungi `permission:surat.settings` (superadmin saja). Mode reset: `year` (butuh `year`), `month` (butuh `year` + `month` 1..12), `manual` (semua counter). **Konfirmasi wajib mengetik literal `RESET`** |
+| 4 | **Setting & reset nomor surat** | [`LetterNumberSettingController`](app/Http/Controllers/LetterNumberSettingController.php) (`index/resetForm/reset`) + [`settings/index.blade.php`](resources/views/admin/letters/settings/index.blade.php) & [`settings/reset.blade.php`](resources/views/admin/letters/settings/reset.blade.php). Route: `settings`, `settings/reset` (GET), `settings/reset` (POST, `throttle:10,1`). Dilindungi `permission:surat.settings` (superadmin saja). Mode reset: `year` (butuh `year`), `month` (butuh `year` + `month` 1..12), `all` (semua counter lintas tahun & bulan; R10), `manual` (alias lama `all`, dipertahankan demi kompatibilitas). **Konfirmasi wajib mengetik literal `RESET`** |
 | 5 | **CRUD surat masuk** | [`LetterInController::edit/update/destroy`](app/Http/Controllers/LetterInController.php) + [`in/edit.blade.php`](resources/views/admin/letters/in/edit.blade.php). Guard `if ($letter->type !== 'incoming') abort(404)`. `update()` **tidak pernah** menulis `letter_number`/`reference_number`/`file_path`. Hard delete + hapus file + hapus activity logs. Tombol Edit/Hapus dengan `@can` di `in/index.blade.php` & `in/show.blade.php` |
 | 6 | **`LetterNumberingService`** | [`app/Services/Letter/LetterNumberingService.php`](app/Services/Letter/LetterNumberingService.php) — lihat aturan keselamatan di bawah |
 
@@ -382,6 +384,19 @@ Modul surat menempati **28 route** di [`routes/modules/letters.php`](routes/modu
 
 - `nextNumberPreview()` / `previewForFormat()` bersifat **READ-ONLY** — hanya membaca `letter_counters` **tanpa** `lockForUpdate` dan **tanpa** increment; menduplikasi logika `renderNumber()` + `intToRoman()` dari `store()` sehingga preview = nomor yang akan terbit.
 - `resetCounter()` **HANYA** menulis `letter_counters.current_value = 0`; **TIDAK PERNAH** meng-UPDATE/DELETE tabel `letters` (nomor yang sudah terbit tetap utuh di riwayat), tidak menghapus baris counter, memakai `DB::transaction` + `lockForUpdate()`, dan membuat **1 baris audit `letter_counter_resets` per counter** yang di-reset.
+
+### 🔒 Integritas Penomoran (R9–R12, 2026-12-05)
+
+Empat perbaikan struktural yang menutup sisa item audit penomoran di [`plans/surat-keluar-enhancement-plan.md`](plans/surat-keluar-enhancement-plan.md) bagian "STATUS IMPLEMENTASI":
+
+| # | Item | Implementasi |
+| --- | --- | --- |
+| R9 | Unique index efektif `letter_counters` | Migration [`2026_12_05_000003_make_letter_counters_unique_effective.php`](database/migrations/2026_12_05_000003_make_letter_counters_unique_effective.php) — kolom **VIRTUAL generated** `scope_key = COALESCE(scope_unit_code,'')` + `month_key = COALESCE(month,0)`, unique `(letter_format_id, scope_key, year, month_key)` bernama `counter_unique_effective`; index lama `counter_unique` di-drop. VIRTUAL (bukan STORED) karena SQLite menolak `ALTER TABLE ADD COLUMN` untuk STORED generated column; MySQL 8 tetap mengizinkan unique index pada kolom VIRTUAL. Deteksi duplikat dijalankan **sebelum** pemasangan index: bila duplikat → `warn()` + `return`, index **TIDAK** dipasang, migrasi **tidak** throw. Semantik `month = NULL` **tidak diubah** (dipilih demi [`LetterSeeder`](database/seeders/LetterSeeder.php) & `lastIssuedLetter()`). `down()` idempoten |
+| R10 | `period_mode='all'` kini benar-benar lintas tahun | [`LetterOutController::store()`](app/Http/Controllers/LetterOutController.php) + [`LetterNumberingService::previewForFormat()`](app/Services/Letter/LetterNumberingService.php) — filter tahun hanya diterapkan bila `period_mode !== 'all'`. `MODES = ['year','month','all','manual']`, validasi `in:year,month,all,manual`, normalisasi `all`/`manual` → `year = month = null`. Radio UI `manual` di [`settings/reset.blade.php`](resources/views/admin/letters/settings/reset.blade.php) diubah menjadi `all`. Bukti test: "reset mode all resets counters across years" PASS (counter 2025, 2026, 2026-03 → 0, 3 baris audit `mode='all'`), "reset mode year does not touch other years" PASS |
+| R11 | `letters.letter_number` unique per `type` | Migration [`2026_12_05_000004_add_unique_letter_number_index.php`](database/migrations/2026_12_05_000004_add_unique_letter_number_index.php) — unique `(type, letter_number)` bernama `letters_letter_number_unique`, sejalan dengan `Rule::unique('letters','letter_number')->ignore($id)->where(fn ($q) => $q->where('type', ...))`. Bila duplikat (`GROUP BY type, letter_number HAVING COUNT(*) > 1`) → `warn()` + `return`, index tidak dipasang, migrasi tidak gagal. Audit **read-only**: `php artisan letters:duplicate-numbers` ([`FindDuplicateLetterNumbers`](app/Console/Commands/FindDuplicateLetterNumbers.php)) — exit `FAILURE` bila ada duplikat, cetak tabel + saran perbaikan lewat UI "Edit Nomor Surat" |
+| R12 | File scan surat ber-guard otorisasi | Route `admin.letters.out.file` (`GET admin/surat/out/{letter}/file`, `permission:surat.out.view`) & `admin.letters.in.file` (`GET admin/surat/in/{letter}/file`, `permission:surat.in.view`), keduanya dideklarasikan **SEBELUM** wildcard `{letter}`. `showFile()` di [`LetterOutController`](app/Http/Controllers/LetterOutController.php) & [`LetterInController`](app/Http/Controllers/LetterInController.php) memakai `Storage::disk('public')->response()` + verifikasi tipe surat, `file_path` tidak kosong, dan file benar-benar ada di disk (selain itu `abort(404)`). 4 view (`out/index`, `out/show`, `in/index`, `in/show`) diganti dari `asset('storage/' . $letter->file_path)` → `route(...)`; [`LetterFileAccessTest`](tests/Feature/LetterFileAccessTest.php) 8 passed |
+
+> 🔒 **Catatan keamanan (R12)**: `asset('storage/' . $letter->file_path)` sebelumnya dapat diakses **siapa pun** yang tahu URL-nya (storage symlink publik), tanpa login dan tanpa permission. Sekarang akses berkas scan wajib login **dan** memegang permission modul surat (`surat.out.view` / `surat.in.view`); ketidakcocokan tipe/nomor/keberadaan file → `404`. Risiko residual: berkas fisik tetap berada di disk `public` sehingga jalur `/storage/...` masih bisa terbuka bila symlink publik terbuka — mitigasi penuh (pindah ke disk `local` + streaming) sengaja ditunda agar tidak mengubah alur unggah yang sudah berjalan.
 
 ### Tabel & kolom baru
 
@@ -419,7 +434,7 @@ Permission baru pada siklus ini **hanya satu**: `surat.out.edit_number` ([`Permi
 
 ### ⚠️ Route ordering
 
-Route statis `out/{letter}/edit` dan `out/{letter}/edit-number` **wajib** dideklarasikan **SEBELUM** wildcard `GET out/{letter}`; idem `in/{letter}/edit` sebelum `GET in/{letter}`. Komentar penjaga urutan sudah ada di dalam [`letters.php`](routes/modules/letters.php).
+Route statis `out/{letter}/file`, `out/{letter}/edit`, `out/{letter}/edit-number` dan `in/{letter}/file`, `in/{letter}/edit` **WAJIB** dideklarasikan **SEBELUM** wildcard `GET out/{letter}` / `GET in/{letter}`. Bila wildcard lebih dulu, URI `.../file` akan tertangkap sebagai `{letter}` bernilai `"file"` → `404` dari controller. Komentar penjaga urutan sudah ada di dalam [`letters.php`](routes/modules/letters.php).
 
 ### ✅ Known issue modul surat — SUDAH DIPERBAIKI (2026-12-05)
 
@@ -466,6 +481,9 @@ php -l app/Http/Controllers/LandingController.php
 php artisan migrate
 php artisan db:seed
 
+# Modul surat — audit nomor duplikat (READ-ONLY, WAJIB sebelum migrate saat deploy)
+php artisan letters:duplicate-numbers
+
 # Attendance commands
 php artisan attendance:mark-alpha              # Tandai alpha otomatis (default: hari ini)
 php artisan attendance:mark-alpha --date=2026-08-15  # Tandai alpha untuk tanggal tertentu
@@ -496,6 +514,12 @@ php artisan db:seed --class=PermissionSeeder --force
 | `git pull` tidak pernah gagal senyap | Guard perubahan lokal sebelum pull ([`update.sh`](update.sh) baris 406–485): perubahan **mode saja** → auto `git checkout -- <file>` (baris 464–465); perubahan **isi nyata** → script **BERHENTI** + instruksi `git stash push -u <file>` (baris 471–476). Konflik merge terdeteksi lebih awal (baris 416–423). |
 | `php artisan` dijamin hidup setelah update | `bootstrap/cache/packages.php` + `services.php` dipurge **sebelum** `composer install` (baris 548–549, alasan di baris 535–544) dan sesudah `artisan down` (baris 555–558); `package:discover` dijalankan sesudahnya dengan retry sekali (baris 581–588); smoke test `artisan about` + auto-recover sekali (baris 597–603). |
 | Situs tidak tertinggal maintenance | `artisan down` sebelum composer/migrate (baris 555–558); `trap` rollback ([`update.sh`](update.sh) baris 292–361) menjalankan `artisan up` di **jalur sukses maupun gagal** (baris 329–333 rollback, baris 780–786 jalur sukses). |
+
+#### Urutan deploy modul surat (R11)
+
+> **Urutan deploy (WAJIB, sebelum `php artisan migrate`):** jalankan `php artisan letters:duplicate-numbers`. **Bila output BERSIH** → `php artisan migrate` akan memasang `letters_letter_number_unique`. **Bila ADA duplikat** → migrasi R11 **tidak gagal** (warn + skip). Perbaiki nomor lewat UI "Edit Nomor Surat", lalu jalankan `php artisan migrate` ulang.
+
+Alasan: migration R11 bersifat **fail-safe** — bila menemukan duplikat ia mencetak `warn()` lalu `return` tanpa memasang index, sehingga deploy produksi tidak pernah terblokir. Konsekuensinya index baru terpasang pada `migrate` berikutnya, setelah data dibersihkan.
 
 Pemakaian:
 
@@ -857,9 +881,9 @@ php artisan serve
 20. **JANGAN memakai narasi "4-tier"** untuk `theme_image()` — hanya ada 3 tier; tier `cache('site_setting_*')` sudah dihapus
 21. **JANGAN menambah sumber default tema baru** — satu-satunya sumber adalah `config('app.default_theme')` ([`config/app.php`](config/app.php)); registry [`config/themes.php`](config/themes.php) tidak punya key `default`
 22. **3 bug terakhir SUDAH DIPERBAIKI (2026-12-05)** — [`CheckPermission`](app/Http/Middleware/CheckPermission.php:30) kini mendukung permission pipe-delimited (semantik OR), [`resources/views/pages/show.blade.php`](resources/views/pages/show.blade.php) kini ADA, dan assertion `tests/Feature/SarprasTest.php::input_is_sanitized` sudah memakai `<script>`/`<iframe>`. **Jangan regresikan ketiganya** — jangan kembalikan `CheckPermission` ke `hasPermissionTo()` tunggal, jangan hapus view `pages/show.blade.php` tanpa alasan, dan jangan ubah assertion kembali ke tag `<b>`
-23. **Baseline test suite adalah 1 failed / 436 passed / 1 skipped (1594 assertions)** — satu-satunya kegagalan tersisa adalah **keputusan produk** (`LetterControllerTest::outgoing letter sequence number increments`), bukan bug dan bukan regresi. Setiap klaim perbaikan harus menyebut baseline baru yang terukur
+23. **Baseline test suite adalah 1 failed / 446 passed / 1 skipped (1621 assertions)** (diukur ulang 2026-12-05 setelah R9–R12; baseline sebelumnya 1 failed / 436 passed / 1 skipped / 1594 assertions) — satu-satunya kegagalan tersisa adalah **keputusan produk** (`LetterControllerTest::outgoing letter sequence number increments`), bukan bug dan bukan regresi. Setiap klaim perbaikan harus menyebut baseline baru yang terukur
 24. **JANGAN PERNAH** membuat [`LetterNumberingService::resetCounter()`](app/Services/Letter/LetterNumberingService.php) menyentuh (UPDATE/DELETE) tabel `letters` — reset **hanya** menggeser `letter_counters.current_value = 0`. Nomor yang sudah terbit harus tetap utuh di riwayat
-25. **JANGAN mengubah urutan route** statis vs wildcard di [`routes/modules/letters.php`](routes/modules/letters.php): `out/{letter}/edit` & `out/{letter}/edit-number` harus **sebelum** `GET out/{letter}`; idem `in/{letter}/edit` sebelum `GET in/{letter}`
+25. **JANGAN mengubah urutan route** statis vs wildcard di [`routes/modules/letters.php`](routes/modules/letters.php): `out/{letter}/file`, `out/{letter}/edit` & `out/{letter}/edit-number` harus **sebelum** `GET out/{letter}`; idem `in/{letter}/file` & `in/{letter}/edit` sebelum `GET in/{letter}`
 26. **`Letter::$fillable` sengaja TIDAK diperluas** — kolom `is_number_manual` & `original_letter_number` ditulis lewat `forceFill()->save()` di [`LetterOutController::updateNumber()`](app/Http/Controllers/LetterOutController.php). Jangan menambahkannya ke `$fillable` tanpa keputusan eksplisit
 27. **Reset nomor surat WAJIB konfirmasi literal `RESET`** (validasi `in:RESET` di [`LetterNumberSettingController::reset()`](app/Http/Controllers/LetterNumberSettingController.php)) — jangan melonggarkan validasi ini
 28. **JANGAN memanggil `RolePermissionSeeder` dari script deploy** ([`update.sh`](update.sh) / [`deploy.sh`](deploy.sh)) — seeder itu `@deprecated` dan **DESTRUKTIF**: ia memberi role `admin` semua permission kecuali `users.*` (≈147), sehingga admin mendapat `surat.settings` / `surat.out.delete` / `surat.out.edit_number` / `surat.in.delete` yang seharusnya khusus superadmin. Script deploy hanya boleh menjalankan urutan `RoleSeeder` → `PermissionSeeder` → `AttendanceSettingSeeder`. Bila `RolePermissionSeeder` terlanjur dijalankan di server, jalankan ulang `php artisan db:seed --class=PermissionSeeder --force` untuk mencabut kebocoran (daftar superadmin-only di [`PermissionSeeder`](database/seeders/PermissionSeeder.php) bersifat **otoritatif** — `reject()` saat `syncPermissions`)
@@ -867,6 +891,9 @@ php artisan serve
 30. **Satu kemampuan = satu nama permission** — Jangan menambah nama permission baru di route tanpa mendeklarasikannya di [`PermissionSeeder`](database/seeders/PermissionSeeder.php). Akibatnya `CheckPermission` → `PermissionDoesNotExist` → **403** (bug gate nyata, seperti kasus `themes.view`/`themes.edit` vs `theme.view`/`theme.manage` yang sudah diperbaiki 2026-12-05). Nama permission tema **hanya** singular: `theme.view` & `theme.manage`
 31. **Himpunan permission `admin` bersifat deterministik (143)** — Jangan menambah permission ke role `admin` lewat `RolePermissionSeeder` atau script ad-hoc. Satu-satunya sumber adalah `$adminModulePermissionNames` + merge non-destruktif di [`PermissionSeeder`](database/seeders/PermissionSeeder.php). Verifikasi: `migrate:fresh --seed` harus menghasilkan 143 untuk admin dan 147 untuk superadmin, **tanpa** warn `NOT FOUND`
 32. **JANGAN membuat `confirm()`/`alert()` native baru** — Pakai `data-confirm` + `<x-confirm-modal />` (`resources/views/components/confirm-modal.blade.php`) dan `window.appToast()`/`appAlert()` (`resources/views/components/app-toast.blade.php`). Konfirmasi bersifat **fail-closed**: bila komponen tidak ada di layout, aksi ditolak + `console.error`, bukan fallback ke dialog native
+33. **JANGAN mengubah kolom `month` di `letter_counters` menjadi `0` untuk menutup `NULL`** — unique index efektif (R9) memakai kolom **VIRTUAL** `scope_key`/`month_key`, sehingga semantik `month = NULL` tetap sah. [`LetterSeeder`](database/seeders/LetterSeeder.php) (`'month' => $format->period_mode == 'month' ? $month : null`) dan `LetterNumberingService::lastIssuedLetter()` (memeriksa `$counter->month !== null`) **tidak boleh** diubah hanya untuk "merapikan" NULL — ubah keduanya hanya dengan keputusan eksplisit
+34. **Migration unique index `letters_letter_number_unique` (R11) bersifat fail-safe** — bila duplikat ada, migration mencetak `warn()` + `return`, **TIDAK** throw. Jangan mengubahnya menjadi throw: itu akan memblokir deploy produksi. Urutan yang benar: `php artisan letters:duplicate-numbers` → perbaiki nomor lewat UI "Edit Nomor Surat" → `php artisan migrate`
+35. **Route file surat WAJIB ber-guard permission** (`surat.out.view` / `surat.in.view`) **dan dideklarasikan sebelum wildcard `{letter}`** — jangan mengembalikan penggunaan `asset('storage/' . $letter->file_path)` di Blade mana pun. Akses berkas harus lewat `route('admin.letters.out.file', $letter->id)` / `route('admin.letters.in.file', $letter->id)` → `showFile()` → `Storage::disk('public')->response()` dengan verifikasi tipe surat + keberadaan file
 
 ### ✅ Dead Code Sudah Dihapus (siklus 2026-12-05)
 
@@ -928,11 +955,11 @@ Satu-satunya test yang masih gagal (`LetterControllerTest::outgoing letter seque
 
 Bukti verifikasi: `php artisan route:list --path=admin/settings/themes` mencetak `CheckPermission:theme.view` (7) dan `CheckPermission:theme.manage` (6); `hasAnyPermission(['theme.view'])` & `hasAnyPermission(['theme.manage'])` bernilai **true** untuk role `admin` maupun `superadmin` pada DB SQLite hasil `migrate:fresh --seed`.
 
-> Detail sisa item struktural penomoran (R9 index `counter_unique` tidak efektif karena `month` nullable, R10 `period_mode='all'` setara `'year'`, R11 `letters.letter_number` belum unique di DB) ada di [`plans/surat-keluar-enhancement-plan.md`](plans/surat-keluar-enhancement-plan.md) bagian "STATUS IMPLEMENTASI".
+> Item struktural penomoran **R9–R12 sudah SELESAI** (2026-12-05) — lihat subbagian "🔒 Integritas Penomoran (R9–R12)" di bagian Modul Surat dan [`plans/surat-keluar-enhancement-plan.md`](plans/surat-keluar-enhancement-plan.md) bagian "Item struktural R9–R12 — ✅ SELESAI". Risiko residual yang masih terbuka hanyalah berkas fisik pada disk `public` (lihat catatan keamanan R12).
 
 ### 🧪 Baseline Test Suite (pembanding masa depan)
 
-Full test suite terakhir (2026-12-05, setelah enhancement modul surat FASE 1–4): **1 failed / 436 passed / 1 skipped (1594 assertions)**.
+Full test suite terakhir (2026-12-05, setelah R9–R12 integritas penomoran surat): **1 failed / 446 passed / 1 skipped (1621 assertions)** — diukur dengan `php artisan test` (durasi 352,56 detik).
 
 Riwayat tahap:
 
@@ -942,8 +969,11 @@ Riwayat tahap:
 | Setelah perbaikan 10 bug + infrastruktur test | 11 failed / 406 passed / 1 skipped (1484 assertions) |
 | Setelah perbaikan 3 bug terakhir | 1 failed / 416 passed / 1 skipped (1495 assertions) |
 | Setelah enhancement modul surat FASE 1–4 (+20 test) | **1 failed / 436 passed / 1 skipped (1594 assertions)** |
+| Setelah R9–R12 (integritas penomoran surat) | **1 failed / 446 passed / 1 skipped (1621 assertions)** |
 
-Satu-satunya kegagalan tersisa adalah `LetterControllerTest::outgoing letter sequence number increments` — **keputusan produk, bukan bug** (aturan bisnis: nomor surat baru diblokir sampai scan surat sebelumnya diunggah, sehingga `$letter2->sequence_number` bernilai `null`). Test **tidak diubah**. `1 skipped` adalah pre-existing dan tidak berubah.
+Satu-satunya kegagalan tersisa adalah `LetterControllerTest::outgoing letter sequence number increments` — **keputusan produk, bukan bug** (aturan bisnis: nomor surat baru diblokir sampai scan surat sebelumnya diunggah, sehingga `$letter2->sequence_number` bernilai `null`; pesan aktual: `ErrorException: Attempt to read property "sequence_number" on null` di `tests/Feature/LetterControllerTest.php:465`). Test **tidak diubah**. `1 skipped` adalah pre-existing dan tidak berubah.
+
+**Klasifikasi kegagalan (diukur 2026-12-05 setelah R9–R12):** 1 failed = `Tests\Feature\LetterControllerTest > outgoing letter sequence number increments` → **pre-existing + keputusan produk** (bukan regresi). Bukti: berkas `tests/Feature/LetterControllerTest.php` **tidak** termasuk berkas yang diubah pada commit `a56d4e4` (`git show --stat a56d4e4`), dan kegagalan yang sama sudah tercatat pada baseline 1 failed / 436 passed sebelum R9–R12. Kenaikan 436 → 446 passed (+10) dan 1594 → 1621 assertions (+27) berasal dari test baru R10 (`LetterNumberSettingTest`: +2 test lintas tahun) dan R12 (`LetterFileAccessTest`: +8 test akses berkas), sehingga **tidak ada regresi**.
 
 > ⚠️ Suite **belum** 100% hijau — namun kegagalan yang tersisa adalah keputusan bisnis, bukan regresi. Rincian per item ada di [`plans/project-onboarding-analysis.md`](plans/project-onboarding-analysis.md) bagian "Pembaruan: Siklus Perbaikan (Desember 2026)".
 
@@ -960,7 +990,7 @@ Satu-satunya kegagalan tersisa adalah `LetterControllerTest::outgoing letter seq
 | `--filter=LetterOutCrudTest` | 7 passed |
 | `--filter=LetterInCrudTest` | 6 passed |
 
-> Full suite **tidak** dijalankan pada siklus ini — jangan mengklaim full suite hijau. Angka baseline full suite tetap **1 failed / 436 passed / 1 skipped (1594 assertions)** dari siklus sebelumnya.
+> Full suite **tidak** dijalankan pada siklus gate tema ini (hanya filter di atas) — jangan mengklaim full suite hijau dari siklus tersebut. Setelah R9–R12, full suite **diukur ulang**: **1 failed / 446 passed / 1 skipped (1621 assertions)** (lihat bagian atas).
 
 ### ⚠️ Risiko Deploy: Classmap Composer Stale
 
