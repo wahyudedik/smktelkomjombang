@@ -83,7 +83,9 @@ class LetterNumberSettingController extends BaseController
     public function reset(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'mode' => ['required', 'in:year,month,manual'],
+            // R10: `all` = reset SEMUA counter lintas tahun/bulan. `manual` dipertahankan
+            // sebagai alias lama agar link/form lama tidak rusak.
+            'mode' => ['required', 'in:year,month,all,manual'],
             'year' => ['required_if:mode,year,month', 'nullable', 'integer', 'between:2000,2100'],
             'month' => ['required_if:mode,month', 'nullable', 'integer', 'between:1,12'],
             'reason' => ['required', 'string', 'max:255'],
@@ -98,7 +100,7 @@ class LetterNumberSettingController extends BaseController
         $month = $validated['month'] ?? null;
 
         // Normalisasi periode sesuai mode.
-        if ($mode === 'manual') {
+        if ($mode === 'all' || $mode === 'manual') {
             $year = null;
             $month = null;
         } elseif ($mode === 'year') {

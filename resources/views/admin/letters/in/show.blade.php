@@ -100,7 +100,8 @@
                                         <p class="text-xs text-blue-700">Klik tombol di kanan untuk melihat file</p>
                                     </div>
                                 </div>
-                                <a href="{{ asset('storage/' . $letter->file_path) }}" target="_blank"
+                                {{-- R12: file dilayani route ber-otorisasi (permission:surat.in.view) --}}
+                                <a href="{{ route('admin.letters.in.file', $letter->id) }}" target="_blank"
                                     class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700 transition-colors">
                                     <i class="fas fa-eye mr-2"></i> Lihat File
                                 </a>

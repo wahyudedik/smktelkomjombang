@@ -69,9 +69,9 @@
                                 <span><strong>Per bulan</strong> — reset counter pada tahun & bulan terpilih saja.</span>
                             </label>
                             <label class="flex items-center gap-2 text-sm text-slate-700">
-                                <input type="radio" name="mode" value="manual" @checked(old('mode') === 'manual')
+                                <input type="radio" name="mode" value="all" @checked(old('mode') === 'all')
                                     class="text-blue-600 focus:ring-blue-500">
-                                <span><strong>Manual</strong> — reset <em>SEMUA</em> counter (semua format & periode).</span>
+                                <span><strong>Semua Periode</strong> — reset <em>SEMUA</em> counter lintas tahun & bulan (semua format).</span>
                             </label>
                         </div>
                         @error('mode')

@@ -26,6 +26,12 @@ Route::prefix('admin/surat')->name('admin.letters.')->middleware(['auth', 'verif
         Route::get('/{letter}/edit-number', [LetterOutController::class, 'editNumber'])->name('edit-number');
         Route::put('/{letter}/number', [LetterOutController::class, 'updateNumber'])->name('update-number');
 
+        // R12: akses file scan via route ber-otorisasi (BUKAN asset('storage/...')).
+        // WAJIB di atas `GET /{letter}` agar segmen statis `file` tidak tertelan wildcard.
+        Route::get('/{letter}/file', [LetterOutController::class, 'showFile'])
+            ->name('file')
+            ->middleware('permission:surat.out.view');
+
         Route::get('/{letter}', [LetterOutController::class, 'show'])->name('show');
         Route::get('/{letter}/print', [LetterOutController::class, 'print'])->name('print');
         Route::get('/{letter}/upload', [LetterOutController::class, 'upload'])->name('upload');
@@ -44,6 +50,11 @@ Route::prefix('admin/surat')->name('admin.letters.')->middleware(['auth', 'verif
         Route::get('/{letter}/edit', [LetterInController::class, 'edit'])->name('edit');
         Route::put('/{letter}', [LetterInController::class, 'update'])->name('update');
         Route::delete('/{letter}', [LetterInController::class, 'destroy'])->name('destroy');
+
+        // R12: akses file scan via route ber-otorisasi (WAJIB sebelum wildcard `{letter}`).
+        Route::get('/{letter}/file', [LetterInController::class, 'showFile'])
+            ->name('file')
+            ->middleware('permission:surat.in.view');
 
         Route::get('/{letter}', [LetterInController::class, 'show'])->name('show');
     });

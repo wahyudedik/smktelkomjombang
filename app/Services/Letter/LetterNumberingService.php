@@ -30,8 +30,13 @@ class LetterNumberingService
 {
     /**
      * Mode reset yang diizinkan.
+     *
+     *  - `year`   : semua counter pada tahun tertentu.
+     *  - `month`  : counter pada tahun + bulan tertentu.
+     *  - `all`    : SEMUA counter, lintas tahun & bulan (R10).
+     *  - `manual` : alias lama dari `all`, dipertahankan demi kompatibilitas.
      */
-    public const MODES = ['year', 'month', 'manual'];
+    public const MODES = ['year', 'month', 'all', 'manual'];
 
     /**
      * Preview nomor yang AKAN dipakai berikutnya untuk format keluar aktif pertama.
@@ -69,15 +74,22 @@ class LetterNumberingService
             : null;
 
         // Baca counter TANPA lockForUpdate / tanpa menaikkan nilai.
+        //
+        // R10: `period_mode = 'all'` berarti SATU counter berjalan terus lintas tahun.
+        // Sebelumnya filter `where('year', $year)` selalu diterapkan sehingga mode `all`
+        // berperilaku identik dengan `year`.
         $query = LetterCounter::where('letter_format_id', $format->id)
-            ->where('year', $year)
             ->where('scope_unit_code', $scopeUnitCode);
 
         if ($format->period_mode === 'month') {
-            $query->where('month', $month);
+            $query->where('year', $year)->where('month', $month);
+        } elseif ($format->period_mode !== 'all') {
+            $query->where('year', $year);
         }
 
-        $counter = $query->first();
+        // Untuk mode `all` ambil baris counter terbaru agar urutan nomor melanjutkan
+        // counter terakhir (bukan baris arbitrer lama).
+        $counter = $query->orderByDesc('id')->first();
         $sequence = ((int) ($counter->current_value ?? 0)) + 1;
 
         return $this->renderNumber($format, $sequence, $year, $month, $origin->day, $user);
@@ -127,7 +139,10 @@ class LetterNumberingService
      * Mode:
      *  - `year`   : semua counter dengan `year = $year` (semua bulan).
      *  - `month`  : counter dengan `year = $year` DAN `month = $month`.
-     *  - `manual` : SEMUA counter (butuh konfirmasi teks `RESET` di UI).
+     *  - `all`    : SEMUA counter, tanpa filter tahun/bulan (R10).
+     *  - `manual` : alias lama dari `all` (kompatibilitas).
+     *
+     * Semua mode tetap membutuhkan konfirmasi teks `RESET` di UI.
      *
      * `$formatId` opsional: bila diisi, reset dibatasi pada format tersebut.
      *
@@ -160,7 +175,7 @@ class LetterNumberingService
             } elseif ($mode === 'month') {
                 $query->where('year', $year)->where('month', $month);
             }
-            // mode 'manual' → tanpa filter periode (semua counter).
+            // mode 'all' dan 'manual' → TANPA filter periode (semua counter, semua tahun).
 
             $counters = $query->lockForUpdate()->get();
 

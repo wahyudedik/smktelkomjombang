@@ -40,7 +40,8 @@
                                         <td class="px-4 py-3 text-slate-600">{{ Str::limit($letter->subject, 30) }}</td>
                                         <td class="px-4 py-3">
                                             @if ($letter->file_path)
-                                                <a href="{{ asset('storage/' . $letter->file_path) }}" target="_blank"
+                                                {{-- R12: akses file ber-otorisasi (permission:surat.in.view) --}}
+                                                <a href="{{ route('admin.letters.in.file', $letter->id) }}" target="_blank"
                                                     class="text-blue-600 hover:underline text-sm">
                                                     <i class="fas fa-paperclip mr-1"></i> Lihat
                                                 </a>

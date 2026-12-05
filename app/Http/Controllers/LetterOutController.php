@@ -23,8 +23,8 @@ class LetterOutController extends BaseController
      */
     public function __construct()
     {
-        // Surat View Permissions
-        $this->middleware('permission:surat.out.view')->only(['index', 'show']);
+        // Surat View Permissions (termasuk akses file scan ber-otorisasi — R12)
+        $this->middleware('permission:surat.out.view')->only(['index', 'show', 'showFile']);
 
         // Surat Create/Upload Permissions
         $this->middleware('permission:surat.out.create')->only(['create', 'store']);
@@ -92,8 +92,13 @@ class LetterOutController extends BaseController
         // Note: strict sequential check usually implies simply "the last letter created by this system for this scope"
 
         $lastLetterQuery = Letter::where('type', 'outgoing')
-            ->where('letter_format_id', $format->id)
-            ->whereYear('letter_date', $year); // Assuming sequence resets yearly or matches year context
+            ->where('letter_format_id', $format->id);
+
+        // R10: `period_mode = 'all'` tidak memfilter tahun — counter berjalan terus lintas
+        // tahun, sehingga pengecekan "surat terakhir" juga harus lintas tahun.
+        if ($format->period_mode !== 'all') {
+            $lastLetterQuery->whereYear('letter_date', $year);
+        }
 
         if ($scopeUnitCode) {
             // If unit scoped, we only care about letters from this unit?
@@ -119,15 +124,19 @@ class LetterOutController extends BaseController
             $month = date('n', strtotime($validated['letter_date']));
 
             // Find or Create Counter
+            //
+            // R10: hanya `month` yang memfilter tahun+bulan, `year` memfilter tahun, dan
+            // `all` tidak memfilter periode sama sekali (satu counter lintas tahun).
             $query = LetterCounter::where('letter_format_id', $format->id)
-                ->where('year', $year)
                 ->where('scope_unit_code', $scopeUnitCode);
 
             if ($format->period_mode === 'month') {
-                $query->where('month', $month);
+                $query->where('year', $year)->where('month', $month);
+            } elseif ($format->period_mode !== 'all') {
+                $query->where('year', $year);
             }
 
-            $counter = $query->lockForUpdate()->first();
+            $counter = $query->lockForUpdate()->orderByDesc('id')->first();
 
             if (!$counter) {
                 $counter = LetterCounter::create([
@@ -208,6 +217,39 @@ class LetterOutController extends BaseController
         if ($letter->type !== 'outgoing') abort(404);
         $letter->load('activityLogs.user');
         return view('admin.letters.out.show', compact('letter'));
+    }
+
+    /**
+     * R12 — Sajikan file scan surat keluar lewat route ber-otorisasi.
+     *
+     * Sebelumnya view memakai `asset('storage/' . $letter->file_path)`, sehingga
+     * siapa pun yang tahu URL `/storage/letters/...` dapat mengunduh dokumen tanpa
+     * login/permission. Endpoint ini memaksa middleware `permission:surat.out.view`
+     * sebelum file dialirkan dari disk `public`.
+     *
+     * Catatan risiko residual: file lama tetap dapat diakses langsung via
+     * `/storage/...` selama disk `public` diekspos `storage:link`. Mitigasi
+     * menyeluruh (pindah disk ke `local` + streaming) sengaja TIDAK dilakukan
+     * pada fase ini agar tidak memutus tautan lama.
+     */
+    public function showFile(Letter $letter)
+    {
+        if ($letter->type !== 'outgoing') {
+            abort(404);
+        }
+
+        if (empty($letter->file_path)) {
+            abort(404);
+        }
+
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
+        $disk = Storage::disk('public');
+
+        if (!$disk->exists($letter->file_path)) {
+            abort(404, 'File scan tidak ditemukan di penyimpanan.');
+        }
+
+        return $disk->response($letter->file_path);
     }
 
     /**

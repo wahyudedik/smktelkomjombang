@@ -130,11 +130,12 @@
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <a href="{{ asset('storage/' . $letter->file_path) }}" target="_blank"
+                                    {{-- R12: file dilayani route ber-otorisasi (permission:surat.out.view) --}}
+                                    <a href="{{ route('admin.letters.out.file', $letter->id) }}" target="_blank"
                                         class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700 transition-colors">
                                         <i class="fas fa-eye mr-2"></i> Lihat File
                                     </a>
-                                    <a href="{{ asset('storage/' . $letter->file_path) }}" download
+                                    <a href="{{ route('admin.letters.out.file', $letter->id) }}" download
                                         class="bg-slate-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-slate-700 transition-colors">
                                         <i class="fas fa-download mr-2"></i> Unduh
                                     </a>

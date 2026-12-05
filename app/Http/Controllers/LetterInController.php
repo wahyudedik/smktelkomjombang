@@ -19,7 +19,8 @@ class LetterInController extends BaseController
      */
     public function __construct()
     {
-        $this->middleware('permission:surat.in.view')->only(['index', 'show']);
+        // `showFile` = akses file scan ber-otorisasi (R12) — permission lihat surat masuk.
+        $this->middleware('permission:surat.in.view')->only(['index', 'show', 'showFile']);
         $this->middleware('permission:surat.in.create')->only(['create', 'store']);
 
         // Surat Masuk Edit / Delete Permissions (fase 4: CRUD penuh surat masuk)
@@ -95,6 +96,36 @@ class LetterInController extends BaseController
         if ($letter->type !== 'incoming') abort(404);
         $letter->load('activityLogs.user');
         return view('admin.letters.in.show', compact('letter'));
+    }
+
+    /**
+     * R12 — Sajikan file scan surat masuk lewat route ber-otorisasi.
+     *
+     * Menggantikan pola `asset('storage/' . $letter->file_path)` yang dapat diakses
+     * tanpa login/permission. Middleware `permission:surat.in.view` dijalankan lebih
+     * dulu, lalu file dialirkan dari disk `public`.
+     *
+     * Risiko residual (sama dengan surat keluar): file lama masih dapat diakses
+     * langsung via `/storage/...` selama disk `public` diekspos `storage:link`.
+     */
+    public function showFile(Letter $letter)
+    {
+        if ($letter->type !== 'incoming') {
+            abort(404);
+        }
+
+        if (empty($letter->file_path)) {
+            abort(404);
+        }
+
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
+        $disk = Storage::disk('public');
+
+        if (!$disk->exists($letter->file_path)) {
+            abort(404, 'File scan tidak ditemukan di penyimpanan.');
+        }
+
+        return $disk->response($letter->file_path);
     }
 
     /**

@@ -603,7 +603,7 @@ Agar klaim "tidak ada" dapat diverifikasi ulang:
 
 | Fase | Lingkup | Status | File utama |
 | --- | --- | --- | --- |
-| **FASE 1** | Kolom FILE + tombol "Lihat" di surat keluar | `✅ SELESAI` | [`out/index.blade.php`](resources/views/admin/letters/out/index.blade.php) (colspan 6→7), [`out/show.blade.php`](resources/views/admin/letters/out/show.blade.php) (panel Lihat File + Unduh, empty state "Upload Scan"), pola URL `asset('storage/' . $letter->file_path)` |
+| **FASE 1** | Kolom FILE + tombol "Lihat" di surat keluar | `✅ SELESAI` (URL diperbarui oleh R12) | [`out/index.blade.php`](resources/views/admin/letters/out/index.blade.php) (colspan 6→7), [`out/show.blade.php`](resources/views/admin/letters/out/show.blade.php) (panel Lihat File + Unduh, empty state "Upload Scan"); **R12**: tautan kini `route('admin.letters.out.file', $letter->id)` — bukan lagi `asset('storage/...')` |
 | **FASE 2** | CRUD surat keluar (edit/update/destroy) | `✅ SELESAI` | [`LetterOutController::edit/update/destroy`](app/Http/Controllers/LetterOutController.php), [`out/edit.blade.php`](resources/views/admin/letters/out/edit.blade.php), route `out/{letter}/edit` (GET), `out/{letter}` (PUT/DELETE) |
 | **FASE 3** | CRUD surat masuk (edit/update/destroy) | `✅ SELESAI` | [`LetterInController::edit/update/destroy`](app/Http/Controllers/LetterInController.php), [`in/edit.blade.php`](resources/views/admin/letters/in/edit.blade.php), guard `type !== 'incoming' → abort(404)` |
 | **FASE 4A** | Edit nomor surat yang sudah terbit | `✅ SELESAI` | [`LetterOutController::editNumber/updateNumber`](app/Http/Controllers/LetterOutController.php), [`out/edit-number.blade.php`](resources/views/admin/letters/out/edit-number.blade.php), route `out/{letter}/edit-number` (GET) & `out/{letter}/number` (PUT) |
@@ -621,27 +621,46 @@ Agar klaim "tidak ada" dapat diverifikasi ulang:
 | Total route proyek | **508** (478 deklarasi eksplisit + 16 auth + 14 ekspansi `Route::resource`) |
 | Preview nomor | `nextNumberPreview()` / `previewForFormat()` **read-only**: membaca `letter_counters` tanpa `lockForUpdate` dan **tanpa** increment; logika `renderNumber()` + `intToRoman()` diduplikasi agar preview = nomor yang akan terbit |
 | Reset counter | `resetCounter()` **hanya** menulis `letter_counters.current_value = 0`; **tidak pernah** UPDATE/DELETE tabel `letters`; baris counter tidak dihapus; `DB::transaction` + `lockForUpdate()`; **1 baris audit `letter_counter_resets` per counter** |
-| Mode reset | `year` (butuh `year`), `month` (butuh `year` + `month` 1..12), `manual` (semua counter) |
+| Mode reset | `year` (butuh `year`), `month` (butuh `year` + `month` 1..12), **`all`** (semua counter lintas tahun & bulan), `manual` (alias lama `all`, dipertahankan demi kompatibilitas) — R10 |
 | Konfirmasi reset | Wajib mengetik literal `RESET` (validasi `in:RESET`) |
 | Edit nomor | `is_number_manual = true`; `original_letter_number` diisi **hanya jika masih kosong** (tidak pernah menimpa nomor asli); `LetterActivityLog` action `number_edited` berisi nomor lama→baru + alasan; penulisan via `forceFill()->save()` karena `$fillable` sengaja tidak diubah |
 | Unik nomor saat edit | `Rule::unique('letters','letter_number')->ignore($id)->where(type)` |
 | Hard delete | Model `Letter` **tidak** memakai `SoftDeletes`; `destroy()` menghapus file fisik di disk `public` + baris `LetterActivityLog` (surat masuk juga, dengan guard `type === 'incoming'`) |
 | Update surat masuk | Tidak pernah menulis `letter_number` / `reference_number` / `file_path` |
-| Urutan route | `out/{letter}/edit` & `out/{letter}/edit-number` **wajib sebelum** `GET out/{letter}`; idem `in/{letter}/edit` sebelum `GET in/{letter}` (komentar penjaga urutan sudah ada di file) |
+| Urutan route | `out/{letter}/edit`, `out/{letter}/edit-number`, dan `out/{letter}/file` **wajib sebelum** `GET out/{letter}`; idem `in/{letter}/edit` & `in/{letter}/file` sebelum `GET in/{letter}` (komentar penjaga urutan sudah ada di file). Diverifikasi via urutan registrasi: `out/{letter}/file` = #9 < `out/{letter}` show = #10; `in/{letter}/file` = #20 < `in/{letter}` show = #21 |
+| Akses berkas scan (R12) | `GET admin/surat/{out,in}/{letter}/file` → `showFile()`; guard `permission:surat.{out,in}.view`; memverifikasi `type`, `file_path` tidak kosong, dan `Storage::disk('public')->exists()`; ketidakcocokan → **404**. Disajikan via `$disk->response()` (streaming ber-otorisasi), **bukan** `asset()`. Terverifikasi 0 kemunculan `asset('storage/` di seluruh view surat |
 | Permission per aksi | `surat.out.view/create/upload/print/edit/delete/edit_number`, `surat.in.view/create/edit/delete`, `surat.settings`; `surat.settings` + `surat.*.delete` + `surat.out.edit_number` **superadmin saja** |
 | Baseline test | **1 failed / 436 passed / 1 skipped (1594 assertions)** — dari 1F/416P/1S (1495) |
 | Satu-satunya kegagalan | `LetterControllerTest::outgoing letter sequence number increments` — **keputusan produk** (nomor baru diblokir sampai scan surat sebelumnya diunggah sehingga `$letter2->sequence_number` = `null`); test sengaja tidak diubah |
 
-### Item yang BELUM dikerjakan (sisa)
+### Item struktural R9–R12 — ✅ SELESAI (2026-12-05)
+
+| Kode | Item | Implementasi |
+| --- | --- | --- |
+| **R9** | Index `counter_unique` tidak efektif saat `month`/`scope_unit_code` NULL | Migration [`2026_12_05_000003_make_letter_counters_unique_effective.php`](database/migrations/2026_12_05_000003_make_letter_counters_unique_effective.php) — **Opsi B (generated column)**: tambah `scope_key` = `COALESCE(scope_unit_code,'')` dan `month_key` = `COALESCE(month,0)` sebagai VIRTUAL generated column, lalu unique index `counter_unique_effective (letter_format_id, scope_key, year, month_key)`; index lama `counter_unique` di-drop. **Semantik `month` NULL tidak diubah** (dipilih Opsi B agar [`LetterSeeder`](database/seeders/LetterSeeder.php) yang menulis `month = null` dan `lastIssuedLetter()` yang memeriksa `$counter->month !== null` tetap valid). Duplikat terdeteksi → **warn + return** (tidak throw). Terbukti: duplikat (NULL,NULL) ditolak; scope berbeda & bulan berbeda diterima |
+| **R10** | `period_mode='all'` setara `'year'` | (a) [`LetterNumberingService::MODES`](app/Services/Letter/LetterNumberingService.php) + validasi [`LetterNumberSettingController::reset()`](app/Http/Controllers/LetterNumberSettingController.php) + radio UI [`settings/reset.blade.php`](resources/views/admin/letters/settings/reset.blade.php) kini mengenal mode **`all`** (semua counter lintas tahun/bulan; `manual` tetap sebagai alias). (b) Bug penomoran nyata diperbaiki: filter tahun pada `lastLetterQuery` dan query counter di [`LetterOutController::store()`](app/Http/Controllers/LetterOutController.php) serta [`LetterNumberingService::previewForFormat()`](app/Services/Letter/LetterNumberingService.php) kini **hanya** diterapkan bila `period_mode !== 'all'`. Test: `test_reset_mode_all_resets_counters_across_years` (2 tahun + 1 bulan → ketiganya 0, 3 baris audit) dan `test_reset_mode_year_does_not_touch_other_years` |
+| **R11** | `letters.letter_number` belum unique di DB | Migration [`2026_12_05_000004_add_unique_letter_number_index.php`](database/migrations/2026_12_05_000004_add_unique_letter_number_index.php) — unique index `letters_letter_number_unique (type, letter_number)` (selaras dengan `Rule::unique(...)->where(type)` di [`updateNumber()`](app/Http/Controllers/LetterOutController.php)). Deteksi duplikat lebih dulu; bila ada → **warn + return** (index TIDAK dipasang, migrasi tidak gagal). Helper audit **read-only** [`letters:duplicate-numbers`](app/Console/Commands/FindDuplicateLetterNumbers.php) mencetak tabel duplikat + saran tindakan manual; exit code `FAILURE` bila duplikat ada. Terbukti: duplikat `(outgoing, X)` ditolak, `(incoming, X)` diterima, banyak `NULL` diterima, `down()` idempoten |
+| **R12** | `asset('storage/...')` membuka berkas tanpa otorisasi | Route ber-guard `GET out/{letter}/file` (`admin.letters.out.file`, `permission:surat.out.view`) & `GET in/{letter}/file` (`admin.letters.in.file`, `permission:surat.in.view`), dideklarasikan **sebelum** wildcard di [`routes/modules/letters.php`](routes/modules/letters.php). [`LetterOutController::showFile()`](app/Http/Controllers/LetterOutController.php) & [`LetterInController::showFile()`](app/Http/Controllers/LetterInController.php) memvalidasi `type`, `file_path`, keberadaan berkas, lalu `Storage::disk('public')->response()`. Empat view (`out/index`, `out/show` ×2, `in/index`, `in/show`) diganti ke `route(...)`. Test baru [`LetterFileAccessTest`](tests/Feature/LetterFileAccessTest.php) — 8 test |
+
+### Item yang BELUM dikerjakan (sisa, di luar R9–R12)
 
 | Kode | Item | Alasan belum dikerjakan |
 | --- | --- | --- |
-| R9 | Index `counter_unique` tidak efektif saat `month` NULL | Perlu migration index parsial / generated column + audit data lama |
-| R10 | `period_mode='all'` diperlakukan setara `'year'` (nomor tetap reset tiap Januari) | Mengubah perilaku penomoran dan berdampak pada data lama — butuh keputusan pemilik modul |
-| R11 | `letters.letter_number` belum unique di level DB (baru validasi aplikasi) | Unique index bisa gagal migrasi bila sudah ada duplikat; harus audit data lama dulu |
-| R12 | `asset('storage/...')` membuka file tanpa route ber-otorisasi | Belum diimplementasikan (FASE 1 memakai pola `asset()` sesuai permintaan) |
 | — | KOP PDF surat keluar masih hardcoded "SMK NEGERI CONTOH" / "Jalan Pendidikan No. 123" | [`admin/letters/out/pdf.blade.php`](resources/views/admin/letters/out/pdf.blade.php) belum dikonfigurasi — di luar lingkup FASE 1–4 |
 | — | Template `contact` memanggil `route('contact.store')` yang tidak terdefinisi | Cacat laten [`pages/templates/contact.blade.php`](resources/views/pages/templates/contact.blade.php) — di luar lingkup FASE 1–4; di sisi test dimitigasi dengan mem-pin template `default` |
+| — | Risiko residual R12 | Berkas pada disk `public` masih secara teknis dapat diakses lewat `/storage/...` bila symlink publik terbuka. Mitigasi penuh (pindah ke disk `local` + streaming seluruh unduhan) sengaja ditunda agar tidak mengubah perilaku unggah yang sudah berjalan |
+
+### Verifikasi siklus R9–R12
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `php -l` 7 file berubah | ✅ tanpa error |
+| `migrate:fresh --seed` SQLite temp | ✅ termasuk `2026_12_05_000003` & `2026_12_05_000004` |
+| Index aktual | ✅ `counter_unique_effective (letter_format_id, scope_key, year, month_key)`; `letters_letter_number_unique (type, letter_number)` |
+| Urutan route | ✅ `out/{letter}/file` (#9) sebelum `out/{letter}` show (#10); `in/{letter}/file` (#20) sebelum `in/{letter}` show (#21) |
+| Test modul surat | **1 failed / 60 passed (206 assertions)** — kegagalan tunggal & pre-existing: `LetterControllerTest::outgoing letter sequence number increments` (keputusan produk) |
+| `asset('storage/` di view surat | ✅ **0 kemunculan** |
+| Guard migrasi saat duplikat | ✅ warn + return (tidak throw, index tidak dipasang) |
 
 ### Catatan dokumentasi
 

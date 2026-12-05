@@ -209,6 +209,71 @@ class LetterNumberSettingTest extends TestCase
         ]);
     }
 
+    /**
+     * R10: mode `all` harus mereset SEMUA counter lintas tahun, berbeda dari mode `year`
+     * yang hanya menyentuh satu tahun.
+     */
+    public function test_reset_mode_all_resets_counters_across_years(): void
+    {
+        $counter2025 = $this->makeCounter(2025, null, 9);
+        $counter2026 = $this->makeCounter(2026, null, 12);
+        $counterMonth = $this->makeCounter(2026, 3, 5);
+
+        $this->actingAs($this->superadmin)
+            ->post(route('admin.letters.settings.reset'), [
+                'mode' => 'all',
+                'reason' => 'Migrasi sistem baru',
+                'confirmation' => 'RESET',
+            ])
+            ->assertRedirect(route('admin.letters.settings.index'))
+            ->assertSessionHas('success');
+
+        // Ketiga counter (2 tahun berbeda + 1 bulan) semuanya menjadi 0.
+        $this->assertSame(0, $counter2025->fresh()->current_value);
+        $this->assertSame(0, $counter2026->fresh()->current_value);
+        $this->assertSame(0, $counterMonth->fresh()->current_value);
+
+        // Satu baris audit per counter yang direset.
+        $this->assertSame(3, LetterCounterReset::where('mode', 'all')->count());
+
+        // Audit menyimpan tahun asal masing-masing counter.
+        $this->assertDatabaseHas('letter_counter_resets', [
+            'year' => 2025,
+            'month' => null,
+            'mode' => 'all',
+            'previous_value' => 9,
+            'new_value' => 0,
+        ]);
+        $this->assertDatabaseHas('letter_counter_resets', [
+            'year' => 2026,
+            'month' => 3,
+            'mode' => 'all',
+            'previous_value' => 5,
+            'new_value' => 0,
+        ]);
+    }
+
+    /**
+     * R10 (pembanding): mode `year` hanya menyentuh satu tahun — membuktikan `all` ≠ `year`.
+     */
+    public function test_reset_mode_year_does_not_touch_other_years(): void
+    {
+        $y2025 = $this->makeCounter(2025, null, 9);
+        $y2026 = $this->makeCounter(2026, null, 12);
+
+        $this->actingAs($this->superadmin)
+            ->post(route('admin.letters.settings.reset'), [
+                'mode' => 'year',
+                'year' => 2026,
+                'reason' => 'Reset tahun 2026 saja',
+                'confirmation' => 'RESET',
+            ])
+            ->assertRedirect(route('admin.letters.settings.index'));
+
+        $this->assertSame(9, $y2025->fresh()->current_value);
+        $this->assertSame(0, $y2026->fresh()->current_value);
+    }
+
     public function test_reset_requires_confirmation_text(): void
     {
         $counter = $this->makeCounter(2026, null, 5);
