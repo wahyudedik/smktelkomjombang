@@ -52,6 +52,11 @@ warn() {
 
 error() {
     echo -e "${RED}[ERROR]${NC} $1"
+    # Jika trap rollback sudah terpasang, jalankan rollback (artisan up dsb)
+    # sebelum keluar — `exit` TIDAK memicu trap ERR, jadi harus eksplisit.
+    if [ "$ROLLBACK_ARMED" = "true" ]; then
+        cleanup_on_failure 1
+    fi
     exit 1
 }
 
@@ -283,32 +288,83 @@ theme_info "Branch         : $GIT_BRANCH"
 theme_info "PHP            : $PHP_BIN (PHP $PHP_BIN_VERSION, min $MIN_PHP_VERSION)"
 echo ""
 
-# Trap: jika deploy gagal SETELAH maintenance mode aktif, otomatis jalankan
-# `artisan up` supaya site tidak stuck di maintenance mode.
+# =============================================================================
+# TRAP ROLLBACK
+# =============================================================================
+# Jaminan utama script ini: situs TIDAK PERNAH ditinggal dalam maintenance mode,
+# dan manifest paket dibersihkan bila kegagalan terjadi di sekitar composer
+# install (penyebab insiden `Class "Barryvdh\Debugbar\ServiceProvider" not found`).
+# ROLLBACK_ARMED sengaja dideklarasikan KOSONG di awal script supaya error()
+# dipanggil saat preflight (sebelum trap terpasang) tidak mencoba rollback.
+ROLLBACK_ARMED=""
 MAINTENANCE_ACTIVE=false
 DEPLOY_FINISHED=false
+FAILURE_HANDLED=false
+COMPOSER_IN_PROGRESS=false
+CURRENT_STEP="inisialisasi"
+
+# Rollback: cetak langkah yang gagal -> bersihkan manifest paket bila perlu
+# -> jalankan `artisan up` (best-effort) supaya situs kembali online.
+cleanup_on_failure() {
+    local exit_code="${1:-1}"
+
+    # Anti-rekursi: perintah di dalam fungsi ini tidak boleh memicu trap lagi.
+    trap - ERR
+    FAILURE_HANDLED=true
+
+    echo ""
+    echo -e "${RED}[ERROR]${NC} Update GAGAL pada langkah: ${CURRENT_STEP} (exit code: ${exit_code})"
+    echo -e "${RED}[ERROR]${NC} Perintah yang gagal: ${BASH_COMMAND}"
+
+    # Manifest paket bisa tidak sinkron bila composer sempat menghapus paket
+    # tetapi packages.php/services.php masih merujuk provider lama.
+    if [ "$COMPOSER_IN_PROGRESS" = "true" ]; then
+        warn "Kegagalan terjadi di sekitar composer install — membersihkan manifest paket"
+        warn "(bootstrap/cache/packages.php & services.php) agar artisan tidak fatal."
+        rm -f "$APP_DIR/bootstrap/cache/packages.php" \
+              "$APP_DIR/bootstrap/cache/services.php" 2>/dev/null || true
+    fi
+
+    if [ "$MAINTENANCE_ACTIVE" = "true" ]; then
+        warn "Mengembalikan situs keluar dari maintenance mode (artisan up)..."
+        if "$PHP_BIN" artisan up 2>/dev/null; then
+            info "Situs sudah keluar dari maintenance mode."
+        else
+            warn "Gagal menjalankan 'artisan up' — jalankan MANUAL sekarang: $PHP_BIN artisan up"
+        fi
+        MAINTENANCE_ACTIVE=false
+    fi
+
+    echo ""
+    warn "Perbaiki penyebab kegagalan di atas, lalu jalankan ulang: bash update.sh --theme $THEME"
+}
+
+# ERR: perintah gagal (set -e) -> rollback lalu keluar dengan exit code asli
+on_error() {
+    local exit_code=$?
+    FAILURE_HANDLED=true
+    cleanup_on_failure "$exit_code"
+    exit "$exit_code"
+}
+
+# EXIT: jalur sukses sudah men-set DEPLOY_FINISHED=true; jalur gagal yang keluar
+# lewat error()/exit tetap di-rollback di sini (tidak dobel karena flag).
 on_exit() {
-    if [ "$DEPLOY_FINISHED" != "true" ] && [ "$MAINTENANCE_ACTIVE" = "true" ]; then
-        warn "Deploy berhenti saat maintenance mode masih aktif — mengembalikan site..."
-        "$PHP_BIN" artisan up \
-            && warn "Site berhasil dikembalikan dari maintenance mode." \
-            || warn "Gagal otomatis — jalankan manual: $PHP_BIN artisan up"
+    local exit_code=$?
+    if [ "$DEPLOY_FINISHED" != "true" ] && [ "$FAILURE_HANDLED" != "true" ]; then
+        cleanup_on_failure "$exit_code"
     fi
 }
+
+trap on_error ERR
+trap 'on_error' INT TERM
 trap on_exit EXIT
+ROLLBACK_ARMED=true
 
-# 1. Aktifkan Maintenance Mode
-#    FAIL-FAST: jika artisan down gagal, deploy DIHENTIKAN (belum ada langkah
-#    destruktif apa pun — backup/git/pull belum berjalan).
-info "Mengaktifkan maintenance mode..."
-if ! "$PHP_BIN" artisan down --refresh=15 --retry=60; then
-    error "Gagal mengaktifkan maintenance mode (artisan down). Periksa $PHP_BIN & .env, lalu jalankan ulang script. Deploy DIHENTIKAN sebelum ada perubahan apa pun."
-fi
-MAINTENANCE_ACTIVE=true
-
-# 2. Backup database (opsional, tapi direkomendasikan)
+# 1. Backup database (opsional, tapi direkomendasikan)
 #    Sifatnya NON-FATAL (deploy tetap lanjut jika backup gagal), tapi kegagalan
 #    harus TERLIHAT JELAS agar admin segera backup manual.
+CURRENT_STEP="backup database"
 info "Membuat backup database..."
 BACKUP_DIR="$APP_DIR/storage/backups"
 mkdir -p "$BACKUP_DIR"
@@ -347,14 +403,103 @@ else
     warn "[!] DATABASE TIDAK TERBACKUP — instal mysql-client / jalankan backup manual segera!"
 fi
 
-# 3. Reset local changes & pull perubahan terbaru dari Git
-info "Mereset perubahan lokal..."
-git checkout -- .
+# 2. Guard perubahan lokal SEBELUM git pull
+#    Prinsip: JANGAN PERNAH menimpa kerja user secara senyap.
+#    - Perubahan HANYA mode/permission (chmod) -> aman dikembalikan otomatis.
+#    - Perubahan ISI nyata -> script BERHENTI + memberi instruksi (stash/discard).
+CURRENT_STEP="cek perubahan lokal git"
+info "Memeriksa perubahan lokal (git)..."
+
+MODE_ONLY_FILES=()
+CONTENT_CHANGED_FILES=()
+
+# Konflik merge yang belum diselesaikan -> git pull PASTI gagal. Berhenti lebih awal.
+UNMERGED_FILES="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+if [ -n "$UNMERGED_FILES" ]; then
+    echo ""
+    echo -e "${RED}Ada konflik merge yang belum diselesaikan pada file berikut:${NC}"
+    printf '%s\n' "$UNMERGED_FILES" | sed 's/^/  - /'
+    echo ""
+    echo "Selesaikan konflik dulu, lalu jalankan ulang: bash update.sh --theme $THEME"
+    echo ""
+    exit 1
+fi
+
+# Klasifikasi satu file: hanya mode/permission, atau ada perubahan isi?
+# `git diff --numstat` menghasilkan "0  0  <file>" bila TIDAK ada baris berubah
+# (artinya yang berubah hanya mode file / permission).
+classify_local_file() {
+    local file="$1"
+    local numstat added deleted
+
+    numstat="$(git diff --numstat -- "$file" 2>/dev/null | head -n1)"
+    if [ -z "$numstat" ]; then
+        # Tidak ada perubahan di working tree -> cek perubahan yang sudah di-stage
+        numstat="$(git diff --cached --numstat -- "$file" 2>/dev/null | head -n1)"
+    fi
+    if [ -z "$numstat" ]; then
+        # Tidak terdeteksi sebagai diff -> anggap aman-tidak, perlakukan sebagai isi
+        CONTENT_CHANGED_FILES+=("$file")
+        return 0
+    fi
+
+    added="$(printf '%s' "$numstat" | awk '{print $1}')"
+    deleted="$(printf '%s' "$numstat" | awk '{print $2}')"
+    if [ "$added" = "0" ] && [ "$deleted" = "0" ]; then
+        MODE_ONLY_FILES+=("$file")
+    else
+        CONTENT_CHANGED_FILES+=("$file")
+    fi
+}
+
+while IFS= read -r changed_file; do
+    [ -n "$changed_file" ] || continue
+    classify_local_file "$changed_file"
+done < <( { git diff --name-only 2>/dev/null || true; git diff --cached --name-only 2>/dev/null || true; } | sort -u )
+
+# Mode-only -> kembalikan otomatis (isi file tidak hilang, hanya permission/mode)
+if [ "${#MODE_ONLY_FILES[@]}" -gt 0 ]; then
+    warn "Perubahan HANYA mode/permission (isi file tidak berubah):"
+    printf '    - %s\n' "${MODE_ONLY_FILES[@]}"
+    info "Mengembalikan mode file tersebut (git checkout -- <file>)..."
+    git checkout -- "${MODE_ONLY_FILES[@]}" || warn "Gagal mengembalikan sebagian mode file."
+fi
+
+# Perubahan isi nyata -> BERHENTI, jangan timpa pekerjaan user
+if [ "${#CONTENT_CHANGED_FILES[@]}" -gt 0 ]; then
+    echo ""
+    echo -e "${RED}Ada perubahan lokal pada file berikut yang akan tertimpa git pull:${NC}"
+    printf '  - %s\n' "${CONTENT_CHANGED_FILES[@]}"
+    echo ""
+    echo "Simpan dulu:   git stash push -u ${CONTENT_CHANGED_FILES[*]}"
+    echo "Buang saja:    git checkout -- ${CONTENT_CHANGED_FILES[*]}"
+    echo "Lalu jalankan ulang: bash update.sh --theme $THEME"
+    echo ""
+    warn "Update DIHENTIKAN sebelum menyentuh file apa pun — TIDAK ada perubahan yang dibuang."
+    exit 1
+fi
+
+info "Tidak ada perubahan lokal yang berisiko."
+
+# 2b. Laporkan file untracked yang akan dihapus `git clean -fd` (JANGAN senyap)
+UNTRACKED_FILES="$(git ls-files --others --exclude-standard 2>/dev/null || true)"
+if [ -n "$UNTRACKED_FILES" ]; then
+    warn "File/direktori untracked berikut akan DIHAPUS oleh 'git clean -fd':"
+    printf '%s\n' "$UNTRACKED_FILES" | sed 's/^/    - /'
+    warn "Dikecualikan (TIDAK dihapus): .env, .env.production*, public/uploads, public/.well-known,"
+    warn "public/.user.ini, storage/{backups,logs,framework/cache,framework/sessions}, bootstrap/cache"
+    info "Memberi waktu 5 detik — tekan Ctrl+C bila ada yang harus disimpan..."
+    sleep 5
+else
+    info "Tidak ada file untracked."
+fi
+
 # ⭐ PENTING: gunakan -e EXCLUDES untuk melindungi data production.
 #    -fdX TIDAK aman di sini: storage/framework/cache/data, storage/framework/sessions,
 #    storage/logs, dll justru DIIGNORE oleh .gitignore Laravel → -fdX akan menghapusnya.
 #    Dengan -e, direktori data production (uploads, backups, cache, sessions, logs,
 #    bootstrap/cache) dijamin tetap ada.
+CURRENT_STEP="git clean (file untracked)"
 git clean -fd \
     -e public/.user.ini \
     -e public/.well-known \
@@ -369,8 +514,11 @@ git clean -fd \
     -e storage/logs \
     -e bootstrap/cache
 
+CURRENT_STEP="git pull"
 info "Pulling perubahan terbaru dari git..."
-git pull origin "$GIT_BRANCH" || error "Gagal pull dari git"
+if ! git pull origin "$GIT_BRANCH"; then
+    error "Gagal 'git pull origin $GIT_BRANCH'. Periksa koneksi/konflik remote, lalu jalankan ulang: bash update.sh --theme $THEME"
+fi
 
 # Pastikan script tetap executable setelah pull
 chmod +x "$APP_DIR/deploy.sh" 2>/dev/null || true
@@ -387,7 +535,7 @@ mkdir -p "$APP_DIR/public/uploads"
 mkdir -p "$APP_DIR/bootstrap/cache"
 mkdir -p "$APP_DIR/storage/backups"
 
-# Bersihkan cache paket/provider SEBELUM composer install.
+# 3. Bersihkan cache paket/provider SEBELUM composer install.
 # Jika tidak, bootstrap/cache/packages.php & services.php bisa masih merujuk
 # paket yang baru dihapus oleh `composer install --no-dev` (mis.
 # barryvdh/laravel-debugbar), dan SELURUH perintah artisan menjadi fatal:
@@ -395,21 +543,71 @@ mkdir -p "$APP_DIR/storage/backups"
 #   (Application.php line 961)
 # File ini git-ignored (.gitignore: /bootstrap/cache/*.php) sehingga aman dihapus;
 # Laravel akan meregenerasinya otomatis.
+CURRENT_STEP="bersihkan manifest paket (pre-composer)"
 info "Membersihkan cache paket/provider sebelum composer install..."
 rm -f "$APP_DIR/bootstrap/cache/packages.php" \
       "$APP_DIR/bootstrap/cache/services.php"
 
-# 4. Install/update dependencies PHP
+# 4. Aktifkan Maintenance Mode
+#    Ditempatkan TEPAT SEBELUM composer install, BUKAN di awal script — langkah
+#    sebelumnya (backup, cek git, pull, bersihkan manifest) belum mengubah apa
+#    pun yang membuat situs perlu down.
+#    FAIL-FAST: jika artisan down gagal, deploy DIHENTIKAN.
+CURRENT_STEP="maintenance mode (artisan down)"
+info "Mengaktifkan maintenance mode..."
+if ! "$PHP_BIN" artisan down --refresh=15 --retry=60 --render="errors::503"; then
+    error "Gagal mengaktifkan maintenance mode (artisan down). Periksa $PHP_BIN & .env, lalu jalankan ulang script."
+fi
+MAINTENANCE_ACTIVE=true
+
+# 5. Install/update dependencies PHP
 #    - Dijalankan via run_composer() -> memakai $PHP_BIN yang benar (bukan php
 #      di PATH yang bisa versi lama) + menimpa disable_functions untuk putenv.
 #    - FAIL-FAST: jika composer install gagal, deploy berhenti; site otomatis
-#      keluar dari maintenance mode via trap on_exit.
+#      keluar dari maintenance mode via trap rollback.
+CURRENT_STEP="composer install"
 info "Menginstall dependencies PHP (production)..."
+COMPOSER_IN_PROGRESS=true
 if ! run_composer install --no-dev --optimize-autoloader --no-interaction; then
     error "composer install GAGAL — deploy dihentikan. Cek output composer di atas (versi PHP / disable_functions / koneksi), lalu jalankan ulang script."
 fi
+COMPOSER_IN_PROGRESS=false
 
-# 5. Install/update dependencies Node.js & build assets
+# 6. Regenerasi manifest paket dari kondisi paket SEBENARNYA
+#    `package:discover` menulis ulang bootstrap/cache/packages.php berdasarkan
+#    vendor/composer/installed.json saat ini. Inilah yang menjamin provider yang
+#    sudah dihapus (mis. Barryvdh\Debugbar\ServiceProvider) TIDAK pernah tersisa
+#    dan membuat SELURUH perintah artisan fatal.
+CURRENT_STEP="package:discover"
+info "Menjalankan package:discover (regenerasi manifest paket)..."
+if ! "$PHP_BIN" artisan package:discover --ansi; then
+    warn "package:discover gagal — membersihkan manifest lalu mencoba sekali lagi..."
+    rm -f "$APP_DIR/bootstrap/cache/packages.php" \
+          "$APP_DIR/bootstrap/cache/services.php" 2>/dev/null || true
+    if ! "$PHP_BIN" artisan package:discover --ansi; then
+        error "package:discover GAGAL dua kali. Perbaiki masalah paket di atas, lalu jalankan manual: $PHP_BIN artisan package:discover -v"
+    fi
+fi
+info "Manifest paket berhasil diregenerasi."
+
+# 7. Smoke test: pastikan `php artisan` benar-benar bisa dipanggil
+#    Inti kebutuhan: setelah update.sh selesai, `php artisan` HARUS aman dipakai.
+CURRENT_STEP="smoke test artisan"
+info "Smoke test: memastikan 'php artisan' berjalan normal..."
+if ! "$PHP_BIN" artisan about >/dev/null 2>&1; then
+    warn "artisan masih GAGAL setelah composer install — mencoba pemulihan otomatis..."
+    rm -f "$APP_DIR/bootstrap/cache/packages.php" \
+          "$APP_DIR/bootstrap/cache/services.php" 2>/dev/null || true
+    "$PHP_BIN" artisan package:discover --ansi || true
+    if ! "$PHP_BIN" artisan about >/dev/null 2>&1; then
+        error "Pemulihan otomatis gagal — 'php artisan' masih error. Jalankan manual: $PHP_BIN artisan package:discover -v"
+    fi
+    warn "Pemulihan otomatis BERHASIL — 'php artisan' normal kembali."
+fi
+info "Smoke test artisan OK."
+
+# 8. Install/update dependencies Node.js & build assets
+CURRENT_STEP="build assets (npm)"
 if [ -f "package.json" ]; then
     info "Menginstall dependencies Node.js..."
     $NPM_BIN ci
@@ -420,38 +618,69 @@ else
     warn "package.json tidak ditemukan. Build assets dilewati."
 fi
 
-# 6. Jalankan migrasi database
+# 9. Jalankan migrasi database
+CURRENT_STEP="migrasi database"
 info "Menjalankan migrasi database..."
-"$PHP_BIN" artisan migrate --force
+if ! "$PHP_BIN" artisan migrate --force; then
+    error "Migrasi database GAGAL — deploy dihentikan (situs dikembalikan dari maintenance mode)."
+fi
 
-# 7. Seed permissions & settings Spatie
-#    - PermissionSeeder: SATU-SATUNYA sumber permission & role (idempoten)
-#    - AttendanceSettingSeeder: seed settings default absensi
+# 10. Seed roles, permissions & settings Spatie — IDEMPOTEN, aman diulang
+#     Urutan resmi (sama dengan deploy.sh):
+#       RoleSeeder -> PermissionSeeder -> AttendanceSettingSeeder
+#     Semua seeder di bawah memakai updateOrCreate/firstOrCreate sehingga aman
+#     dijalankan berkali-kali (tidak menduplikasi data).
 #
-#    JANGAN memanggil RolePermissionSeeder di sini. Seeder itu sudah
-#    @deprecated dan DESTRUKTIF: ia memberi role `admin` SEMUA permission
-#    kecuali users.* sehingga admin ikut mendapat surat.settings,
-#    surat.out.delete, surat.out.edit_number, surat.in.delete yang
-#    seharusnya khusus superadmin (matriks permission surat jadi bocor).
-info "Sync permissions & attendance settings..."
-"$PHP_BIN" artisan db:seed --class=PermissionSeeder 2>/dev/null || true
-"$PHP_BIN" artisan db:seed --class=AttendanceSettingSeeder 2>/dev/null || true
+#     ⚠️ JANGAN memanggil RolePermissionSeeder di sini (juga di deploy.sh).
+#     Seeder itu sudah @deprecated dan DESTRUKTIF: ia memberi role `admin`
+#     SEMUA permission kecuali users.* sehingga admin ikut mendapat
+#     surat.settings, surat.out.delete, surat.out.edit_number, surat.in.delete
+#     yang seharusnya khusus superadmin (matriks permission surat jadi bocor).
+#     Bila terlanjur dijalankan di server, pulihkan dengan:
+#        php artisan db:seed --class=PermissionSeeder --force
+CURRENT_STEP="seeder (roles/permissions/attendance)"
+info "Sync roles, permissions & attendance settings..."
 
-# 8. Clear cache lama (individual commands — hindari optimize:clear mbstring error)
+if [ -f "$APP_DIR/database/seeders/RoleSeeder.php" ]; then
+    if "$PHP_BIN" artisan db:seed --class=RoleSeeder --force; then
+        info "  ✓ RoleSeeder"
+    else
+        warn "  ✗ RoleSeeder gagal — periksa output di atas."
+    fi
+else
+    warn "  - RoleSeeder tidak ada, dilewati."
+fi
+
+if "$PHP_BIN" artisan db:seed --class=PermissionSeeder --force; then
+    info "  ✓ PermissionSeeder"
+else
+    warn "  ✗ PermissionSeeder gagal — permission bisa tidak lengkap. Periksa output di atas."
+fi
+
+if "$PHP_BIN" artisan db:seed --class=AttendanceSettingSeeder --force; then
+    info "  ✓ AttendanceSettingSeeder"
+else
+    warn "  ✗ AttendanceSettingSeeder gagal — settings absensi default mungkin belum terisi."
+fi
+
+# 11. Clear cache lama (individual commands — hindari optimize:clear mbstring error)
+CURRENT_STEP="clear cache"
 info "Membersihkan cache lama..."
 "$PHP_BIN" artisan cache:clear
 "$PHP_BIN" artisan config:clear
 "$PHP_BIN" artisan view:clear
 "$PHP_BIN" artisan event:clear
 
-# 9. Optimasi Laravel
+# 12. Optimasi Laravel
+CURRENT_STEP="optimasi cache"
 info "Mengoptimasi aplikasi..."
 "$PHP_BIN" artisan config:cache
 "$PHP_BIN" artisan route:cache
 "$PHP_BIN" artisan view:cache
 "$PHP_BIN" artisan event:cache
 
-# 10. Link storage (jika belum)
+# 13. Link storage (jika belum)
+CURRENT_STEP="storage link"
 info "Memastikan storage link..."
 if [ -L "$APP_DIR/public/storage" ]; then
     info "  ✓ Storage link sudah ada. Melewati."
@@ -459,11 +688,16 @@ else
     "$PHP_BIN" artisan storage:link 2>/dev/null || warn "Gagal membuat storage link. Buat manual: php artisan storage:link"
 fi
 
-# 11. Seed theme settings (safe — tidak overwrites data existing)
+# 14. Seed theme settings (safe — tidak overwrites data existing)
+CURRENT_STEP="seeder theme settings"
 info "Seed theme settings..."
-"$PHP_BIN" artisan db:seed --class=ThemeSettingsSeeder 2>/dev/null || warn "ThemeSettingsSeeder dilewati."
+if "$PHP_BIN" artisan db:seed --class=ThemeSettingsSeeder --force; then
+    info "  ✓ ThemeSettingsSeeder"
+else
+    warn "  ✗ ThemeSettingsSeeder dilewati (gagal/absen) — jalankan manual bila perlu."
+fi
 
-# 12. Seed static pages — GATED: hanya jalan jika SEED_STATIC_PAGES=true (opt-in).
+# 15. Seed static pages — GATED: hanya jalan jika SEED_STATIC_PAGES=true (opt-in).
 # Alasan: StaticPageGenerator sebelumnya menimpa field menu (is_menu/menu_title/menu_position)
 # setiap deploy → menu header yang sudah dikustomisasi admin hilang/reset.
 # Default: DILEWATKAN agar produksi tidak otomatis menjalankannya setiap deploy.
@@ -480,15 +714,18 @@ else
     info "Seed static pages dilewati (set SEED_STATIC_PAGES=true untuk menjalankan)."
 fi
 
-# 13. Restart queue worker
+# 16. Restart queue worker
+CURRENT_STEP="queue restart"
 info "Merestart queue worker..."
 "$PHP_BIN" artisan queue:restart
 
-# 14. Restart scheduler (jika menggunakan supervisor)
+# 17. Restart scheduler (jika menggunakan supervisor)
+CURRENT_STEP="scheduler"
 info "Merestart scheduler..."
 "$PHP_BIN" artisan schedule:run 2>/dev/null || true
 
-# 15. Set permission yang benar
+# 18. Set permission yang benar
+CURRENT_STEP="permission file & ownership"
 info "Mengatur permission..."
 
 # Deteksi user web server (www-data untuk Ubuntu/Debian, www untuk aaPanel/BT Panel)
@@ -524,23 +761,73 @@ find "$APP_DIR/storage" -type f -exec chmod 664 {} \; 2>/dev/null || true
 find "$APP_DIR/storage" -type d -exec chmod 775 {} \; 2>/dev/null || true
 chmod -R o-w "$APP_DIR/storage" 2>/dev/null || true
 
-# 16. Cleanup backup lama (simpan 7 hari terakhir)
+# 19. Cleanup backup lama (simpan 7 hari terakhir)
+CURRENT_STEP="cleanup backup lama"
 info "Membersihkan backup lama..."
 find "$BACKUP_DIR" -name "db_backup_*.sql" -mtime +7 -delete 2>/dev/null || true
 
-# 17. Cleanup old logs (simpan 30 hari terakhir)
+# 20. Cleanup old logs (simpan 30 hari terakhir)
+CURRENT_STEP="cleanup log lama"
 info "Membersihkan log lama..."
 find "$APP_DIR/storage/logs" -name "*.log" -mtime +30 -delete 2>/dev/null || true
 
-# 18. Cleanup old views cache
+# 21. Cleanup old views cache
+CURRENT_STEP="cleanup view cache lama"
 info "Membersihkan view cache lama..."
 find "$APP_DIR/storage/framework/views" -name "*.php" -mtime +7 -delete 2>/dev/null || true
 
-# 19. Nonaktifkan Maintenance Mode
+# 22. Nonaktifkan Maintenance Mode
+#     WAJIB selalu jalan — baik jalur sukses (di sini) maupun jalur gagal (trap).
+CURRENT_STEP="maintenance mode (artisan up)"
 info "Menonaktifkan maintenance mode..."
-"$PHP_BIN" artisan up
+if "$PHP_BIN" artisan up; then
+    info "  ✓ Situs kembali online."
+else
+    warn "  ✗ 'artisan up' gagal — jalankan manual: $PHP_BIN artisan up"
+fi
 MAINTENANCE_ACTIVE=false
 DEPLOY_FINISHED=true
+
+# 23. Verifikasi akhir — bukti bahwa `php artisan` AMAN setelah update
+#     Inilah yang membuat admin yakin bisa langsung menjalankan `php artisan`
+#     (termasuk seeder tambahan) setelah update.sh selesai.
+CURRENT_STEP="verifikasi akhir"
+info "Verifikasi akhir..."
+
+if "$PHP_BIN" artisan about >/dev/null 2>&1; then
+    info "  ✓ 'php artisan' berjalan normal (tanpa fatal error)"
+else
+    warn "  ✗ 'php artisan about' masih gagal. Perbaiki manual:"
+    warn "      rm -f bootstrap/cache/packages.php bootstrap/cache/services.php"
+    warn "      $PHP_BIN artisan package:discover -v"
+fi
+
+if [ -f "$APP_DIR/bootstrap/cache/packages.php" ]; then
+    info "  ✓ bootstrap/cache/packages.php ada (manifest paket sinkron)"
+else
+    warn "  ✗ bootstrap/cache/packages.php tidak ada — jalankan: $PHP_BIN artisan package:discover"
+fi
+
+if [ -f "$APP_DIR/bootstrap/cache/config.php" ]; then
+    info "  ✓ config cache aktif (bootstrap/cache/config.php)"
+else
+    warn "  ✗ config cache tidak ada — jalankan: $PHP_BIN artisan config:cache"
+fi
+
+theme_info "Maintenance mode : NONAKTIF (artisan up sudah dijalankan)"
+echo ""
+
+info "Ringkasan environment (php artisan about):"
+ABOUT_SUMMARY="$("$PHP_BIN" artisan about --only=environment --only=cache 2>/dev/null || true)"
+if [ -z "$ABOUT_SUMMARY" ]; then
+    ABOUT_SUMMARY="$("$PHP_BIN" artisan about 2>/dev/null || true)"
+fi
+if [ -n "$ABOUT_SUMMARY" ]; then
+    printf '%s\n' "$ABOUT_SUMMARY" | sed 's/^/    /'
+else
+    warn "Tidak bisa menampilkan 'php artisan about'."
+fi
+echo ""
 
 # =============================================================================
 # Selesai
@@ -553,6 +840,19 @@ echo ""
 theme_info "Website    : $APP_URL"
 theme_info "Theme      : $THEME"
 theme_info "Database   : $DB_NAME"
+echo ""
+info "Update selesai. Semua cache sudah dibangun & 'php artisan' terverifikasi normal."
+echo ""
+info "Seeder yang SUDAH dijalankan otomatis oleh update.sh (idempoten, aman diulang):"
+echo "  - RoleSeeder"
+echo "  - PermissionSeeder"
+echo "  - AttendanceSettingSeeder"
+echo "  - ThemeSettingsSeeder (fail-soft)"
+echo ""
+info "Seeder TAMBAHAN (di luar daftar di atas) jalankan manual, contoh:"
+echo "  php artisan db:seed --class=PageSeeder --force"
+echo "  php artisan db:seed --class=MenuSeeder --force"
+echo "  ⚠️  JANGAN jalankan RolePermissionSeeder — @deprecated & DESTRUKTIF."
 echo ""
 info "Jangan lupa cek:"
 echo "  - Website bisa diakses: $APP_URL"
