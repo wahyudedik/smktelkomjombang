@@ -387,6 +387,18 @@ mkdir -p "$APP_DIR/public/uploads"
 mkdir -p "$APP_DIR/bootstrap/cache"
 mkdir -p "$APP_DIR/storage/backups"
 
+# Bersihkan cache paket/provider SEBELUM composer install.
+# Jika tidak, bootstrap/cache/packages.php & services.php bisa masih merujuk
+# paket yang baru dihapus oleh `composer install --no-dev` (mis.
+# barryvdh/laravel-debugbar), dan SELURUH perintah artisan menjadi fatal:
+#   Class "Barryvdh\Debugbar\ServiceProvider" not found
+#   (Application.php line 961)
+# File ini git-ignored (.gitignore: /bootstrap/cache/*.php) sehingga aman dihapus;
+# Laravel akan meregenerasinya otomatis.
+info "Membersihkan cache paket/provider sebelum composer install..."
+rm -f "$APP_DIR/bootstrap/cache/packages.php" \
+      "$APP_DIR/bootstrap/cache/services.php"
+
 # 4. Install/update dependencies PHP
 #    - Dijalankan via run_composer() -> memakai $PHP_BIN yang benar (bukan php
 #      di PATH yang bisa versi lama) + menimpa disable_functions untuk putenv.
