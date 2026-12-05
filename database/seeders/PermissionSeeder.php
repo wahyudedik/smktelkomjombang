@@ -1177,6 +1177,148 @@ class PermissionSeeder extends Seeder
             ];
             $suratPermissions = Permission::whereIn('name', $suratPermissionNames)->get();
 
+            // ─────────────────────────────────────────────────────────────────────
+            // HIMPUNAN PERMISSION ADMIN — EKSPLISIT & DETERMINISTIK
+            // ─────────────────────────────────────────────────────────────────────
+            // Permission yang WAJIB dimiliki role admin. Daftar ini berasal dari
+            // enumerasi berbasis bukti terhadap gate route `role:admin|superadmin`
+            // (dan `role:admin|...`) di routes/modules/*.php, ditambah permission
+            // operasional modul yang memang harus tersedia bagi admin.
+            //
+            // Daftar ini bersifat OTORITATIF & DETERMINISTIK: hasil
+            // `php artisan migrate:fresh --seed` WAJIB identik dengan kondisi
+            // produksi (143 permission), TANPA bergantung pada RolePermissionSeeder
+            // yang @deprecated & destruktif.
+            //
+            // Bila `themes.view` / `themes.edit` dilaporkan "NOT FOUND" saat seeding,
+            // itu BUKAN salah ketik: route `admin/settings/themes/*`
+            // (routes/modules/admin-core.php baris 171-199) menunjuk permission
+            // PLURAL yang tidak pernah dideklarasikan di seeder mana pun —
+            // ia hanya dibuat oleh RolePermissionSeeder yang @deprecated.
+            // Sengaja hanya di-warn (bukan di-abort) agar seeder tetap idempoten
+            // dan masalah gate-nya terlihat jelas di log deploy.
+            $adminModulePermissionNames = [
+                // Dashboard
+                'dashboard.view', 'dashboard.manage',
+
+                // User (inert bagi admin: route user management dijaga gate role:superadmin)
+                'users.view', 'users.create', 'users.edit', 'users.delete',
+                'users.export', 'users.import',
+
+                // Profile
+                'profile.view', 'profile.edit',
+
+                // Guru
+                'guru.view', 'guru.create', 'guru.edit', 'guru.delete',
+                'guru.export', 'guru.import', 'guru.read', 'guru.update',
+
+                // Siswa
+                'siswa.view', 'siswa.create', 'siswa.edit', 'siswa.delete',
+                'siswa.export', 'siswa.import', 'siswa.read', 'siswa.update',
+
+                // Jadwal Pelajaran
+                'jadwal.view', 'jadwal.create', 'jadwal.edit', 'jadwal.delete',
+                'jadwal.export', 'jadwal.import',
+
+                // Kelulusan / E-Lulus
+                'kelulusan.view', 'kelulusan.create', 'kelulusan.edit',
+                'kelulusan.delete', 'kelulusan.export', 'kelulusan.import',
+                'kelulusan.certificate',
+
+                // Lulus (legacy RoleSeeder, tanpa gate route)
+                'lulus.read', 'lulus.create', 'lulus.update', 'lulus.delete',
+
+                // Pages (CMS)
+                'pages.view', 'pages.create', 'pages.edit', 'pages.delete',
+                'pages.publish', 'pages.unpublish', 'pages.read', 'pages.update',
+
+                // Berita
+                'berita.view', 'berita.create', 'berita.edit', 'berita.delete',
+
+                // Events / Kegiatan
+                'events.view', 'events.create', 'events.edit', 'events.delete',
+
+                // Buku Tamu (termasuk delete: route grup role:admin|superadmin|satpam|guru
+                // + GuestBookController@destroy meminta permission:buku-tamu.delete)
+                'buku-tamu.view', 'buku-tamu.create', 'buku-tamu.update',
+                'buku-tamu.delete', 'buku-tamu.export', 'buku-tamu.checkout',
+
+                // Testimonials
+                'testimonials.view', 'testimonials.create',
+                'testimonials.edit', 'testimonials.delete',
+
+                // Testimonial Links
+                'testimonial-links.view', 'testimonial-links.create',
+                'testimonial-links.edit', 'testimonial-links.delete',
+
+                // Instagram
+                'instagram.view', 'instagram.manage', 'instagram.read',
+                'instagram.create', 'instagram.update', 'instagram.delete',
+
+                // OSIS
+                'osis.view', 'osis.create', 'osis.edit', 'osis.delete',
+                'osis.results', 'osis.vote', 'osis.manage', 'osis.read', 'osis.update',
+
+                // Sarpras
+                'sarpras.view', 'sarpras.create', 'sarpras.edit', 'sarpras.delete',
+                'sarpras.export', 'sarpras.import', 'sarpras.maintenance',
+                'sarpras.barcode', 'sarpras.read', 'sarpras.update',
+
+                // Surat — operasional saja (4 permission superadmin-only DITOLAK di bawah)
+                'surat.in.view', 'surat.in.create', 'surat.in.edit',
+                'surat.out.view', 'surat.out.create', 'surat.out.upload',
+                'surat.out.print', 'surat.out.edit',
+                // Surat — generic legacy (tanpa gate route, inert)
+                'surat.view', 'surat.create', 'surat.edit',
+                'surat.delete', 'surat.manage',
+
+                // Settings
+                'settings.view', 'settings.manage', 'settings.landing-page',
+
+                // Theme — `theme.*` (singular) = dipakai navigasi; `themes.*` (plural)
+                // = diminta gate route ThemeSettingController (belum dideklarasikan).
+                'theme.view', 'theme.manage',
+                'themes.view', 'themes.edit',
+
+                // Attendance (14 permission, juga di-merge via module=attendance)
+                'attendance.view', 'attendance.report', 'attendance.export',
+                'attendance.sync', 'attendance.mapping.manage',
+                'attendance.users.manage', 'attendance.biometric.manage',
+                'attendance.devices.view', 'attendance.devices.create',
+                'attendance.devices.edit', 'attendance.devices.delete',
+                'attendance.excuses.view', 'attendance.excuses.create',
+                'attendance.excuses.approve',
+
+                // Notification Center
+                'notification.view', 'notification.manage',
+
+                // Permissions (resource route dijaga role:superadmin|admin)
+                'permissions.view', 'permissions.create',
+                'permissions.edit', 'permissions.delete',
+
+                // Roles (inert bagi admin: route /admin/roles dijaga role:superadmin)
+                'roles.view', 'roles.create', 'roles.edit', 'roles.delete',
+
+                // System (analytics/health/notifications ada di grup role:admin|superadmin)
+                'system.health', 'system.analytics', 'system.notifications',
+            ];
+
+            $adminModulePermissions = Permission::whereIn('name', $adminModulePermissionNames)->get();
+
+            // Verifikasi daftar terhadap DB. Selisih berarti: typo, permission belum
+            // dideklarasikan, atau gate route menunjuk permission yang tidak pernah
+            // dibuat (bug gate). WARN keras, TIDAK abort — seeder harus tetap idempoten.
+            $missingAdminModulePermissions = collect($adminModulePermissionNames)
+                ->diff($adminModulePermissions->pluck('name'))
+                ->values();
+
+            if ($missingAdminModulePermissions->isNotEmpty()) {
+                $this->command->warn(
+                    'Admin module permissions NOT FOUND in DB (typo / belum dideklarasikan / gate menunjuk permission yang tidak pernah dibuat): '
+                    . $missingAdminModulePermissions->implode(', ')
+                );
+            }
+
             // Permission surat yang HANYA boleh dimiliki superadmin. Daftar ini
             // bersifat OTORITATIF: bila role admin terlanjur memilikinya (mis. karena
             // RolePermissionSeeder yang @deprecated pernah dijalankan di server),
@@ -1193,16 +1335,53 @@ class PermissionSeeder extends Seeder
                 ->filter(fn ($permission) => in_array($permission->name, $superadminOnlySuratNames, true))
                 ->values();
 
+            // Artefak `RolePermissionSeeder` yang @deprecated: permission ini HANYA
+            // dibuat oleh seeder destruktif tersebut, TIDAK dideklarasikan sebagai
+            // permission resmi di seeder ini, dan TIDAK diminta gate route mana pun.
+            // Tanpa pencabutan eksplisit, server yang pernah menjalankan
+            // RolePermissionSeeder akan menyimpang dari hasil `migrate:fresh --seed`
+            // (inilah penyebab 39 vs 143 yang tidak deterministik).
+            $adminLegacyArtifactNames = [
+                'users.read',
+                'users.update',
+            ];
+
             // whereIn di atas otomatis melewati permission yang belum ter-seed (tidak error).
+            //
+            // Komposisi himpunan final role admin (DETERMINISTIK):
+            //   (a) permission yang SUDAH dimiliki admin (dipertahankan — non-destruktif,
+            //       sehingga penambahan permission manual oleh superadmin tidak hilang),
+            //   (b) seluruh permission module=attendance,
+            //   (c) 8 permission surat operasional,
+            //   (d) $adminModulePermissions (daftar eksplisit hasil enumerasi gate route),
+            // lalu unique('id'), cabut permission khusus superadmin, dan cabut artefak
+            // RolePermissionSeeder.
+            //
+            // Invariant hasil: admin = (seluruh permission di DB) − 4 surat superadmin-only
+            // (untuk DB bersih: 147 − 4 = 143, sama dengan kondisi produksi).
             $adminDesiredPermissions = $adminRole->permissions()
                 ->get()
                 ->merge($attendancePermissions)
                 ->merge($suratPermissions)
+                ->merge($adminModulePermissions)
                 ->unique('id')
                 ->reject(fn ($permission) => in_array($permission->name, $superadminOnlySuratNames, true))
+                ->reject(fn ($permission) => in_array($permission->name, $adminLegacyArtifactNames, true))
+                ->values();
+
+            $revokedLegacyArtifacts = $adminRole->permissions()
+                ->get()
+                ->filter(fn ($permission) => in_array($permission->name, $adminLegacyArtifactNames, true))
                 ->values();
 
             $adminRole->syncPermissions($adminDesiredPermissions);
+
+            if ($revokedLegacyArtifacts->isNotEmpty()) {
+                $this->command->warn(
+                    'Revoked deprecated RolePermissionSeeder artifacts from admin role: '
+                    . $revokedLegacyArtifacts->pluck('name')->implode(', ')
+                );
+            }
 
             if ($revokedSuratPermissions->isNotEmpty()) {
                 $this->command->warn(
@@ -1213,7 +1392,9 @@ class PermissionSeeder extends Seeder
 
             $this->command->info(
                 'Assigned ' . $adminDesiredPermissions->count() . ' permissions to admin role'
-                . ' (attendance + surat: ' . $suratPermissions->count() . ')'
+                . ' (attendance: ' . $attendancePermissions->count()
+                . ', surat: ' . $suratPermissions->count()
+                . ', module eksplisit: ' . $adminModulePermissions->count() . ')'
             );
 
             // Assign buku-tamu permissions ke admin (kecuali delete)
