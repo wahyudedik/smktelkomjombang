@@ -403,18 +403,45 @@ Permission baru pada siklus ini **hanya satu**: `surat.out.edit_number` ([`Permi
 | `surat.out.edit_number` | ❌ | ✅ | Mengubah nomor terbit berisiko duplikasi penomoran resmi |
 | `surat.settings` | ❌ | ✅ | Setting & reset counter nomor |
 
-> Role `admin` kini memegang **22 permission** (termasuk **8 permission surat** di atas). Seeder role `admin` diubah dari destruktif `syncPermissions(...)` menjadi **non-destruktif merge** sehingga permission yang sudah diberikan manual tetap bertahan; seeder idempoten dan aman dijalankan ulang.
+> Role `admin` **tidak** hanya memegang 22 permission surat/attendance. Seeder kini membentuk himpunan **deterministik 143 dari 147** permission total untuk role `admin`, sehingga hasil instalasi bersih **=** kondisi produksi. Lihat subbagian "Himpunan permission admin (deterministik 143)" di bawah.
+
+#### Himpunan permission admin (deterministik 143)
+
+| Aspek | Fakta |
+| --- | --- |
+| Sumber kebenaran | Himpunan eksplisit `$adminModulePermissionNames` (**143 nama**) di [`PermissionSeeder`](database/seeders/PermissionSeeder.php) baris ~1199–1298, disusun dari enumerasi gate `role:admin\|superadmin` di [`routes/modules/`](routes/modules) + permission operasional modul. Sebelum siklus ini berisi 145 entri karena masih memuat 2 nama plural yang tidak dideklarasikan (`themes.view`, `themes.edit`) |
+| Total permission di DB | **147** (superadmin memegang seluruhnya) |
+| Milik role `admin` | **143** = 147 − 4 permission surat khusus superadmin (`surat.settings`, `surat.out.delete`, `surat.out.edit_number`, `surat.in.delete`) |
+| Warn `Admin module permissions NOT FOUND in DB (...)` | **Penanda bug gate**, bukan kegagalan seeder: route meminta nama permission yang belum dideklarasikan → `CheckPermission` → `PermissionDoesNotExist` → 403 |
+| Artefak `RolePermissionSeeder` | `users.read` / `users.update` otomatis **dicabut** (`reject()`) saat `syncPermissions` |
+| Idempoten | Dijalankan 2× hasil tetap **143**; setelah `RolePermissionSeeder` tercemar, seeder ini **memulihkan** kondisi |
+| Nama permission tema | **HANYA** singular: `theme.view` (lihat) & `theme.manage` (kelola). Bentuk plural `themes.view`/`themes.edit` sudah dihapus dari route maupun himpunan admin |
 
 ### ⚠️ Route ordering
 
 Route statis `out/{letter}/edit` dan `out/{letter}/edit-number` **wajib** dideklarasikan **SEBELUM** wildcard `GET out/{letter}`; idem `in/{letter}/edit` sebelum `GET in/{letter}`. Komentar penjaga urutan sudah ada di dalam [`letters.php`](routes/modules/letters.php).
 
-### Known issue modul surat (belum diperbaiki)
+### ✅ Known issue modul surat — SUDAH DIPERBAIKI (2026-12-05)
 
-| Issue | Dampak |
+Dua cacat yang sebelumnya terdaftar sebagai "belum diperbaiki" kini **sudah diperbaiki**:
+
+| # | Lokasi | Perbaikan |
+| --- | --- | --- |
+| 1 | [`resources/views/pages/templates/contact.blade.php`](resources/views/pages/templates/contact.blade.php) | **Tidak lagi** memanggil `route('contact.store')` yang tidak terdefinisi — halaman kini menjadi panel info-kontak berbasis `theme_config()` (`address` baris 89, `phone` 95, `email` 108, `working_hours` 121–122, `whatsapp` 127). Tidak ada lagi 500. |
+| 2 | [`resources/views/admin/letters/out/pdf.blade.php`](resources/views/admin/letters/out/pdf.blade.php) | KOP kini memakai `theme_config('name')` ?: `config('app.name')` (baris 79), `theme_config('address')` (80), `theme_config('phone')` (81), `theme_config('email')` (82), `theme_config('kepala_sekolah.name')` (83) dengan **fallback ke string statis**. Identitas salah dan NIP fiktif `19800101 200001 1 001` sudah dihapus. |
+
+### 🙈 Tombol Cetak Surat Disembunyikan (sementara)
+
+Blok `@can('surat.out.print')` di [`resources/views/admin/letters/out/show.blade.php`](resources/views/admin/letters/out/show.blade.php:20) dibungkus **komentar Blade** (`{{-- ... --}}`, baris 20–29).
+
+| Item | Status |
 | --- | --- |
-| Template `contact` di [`resources/views/pages/templates/contact.blade.php`](resources/views/pages/templates/contact.blade.php) memanggil `route('contact.store')` yang **tidak terdefinisi** | Halaman 500 bila admin memilih template `contact` |
-| KOP di [`resources/views/admin/letters/out/pdf.blade.php`](resources/views/admin/letters/out/pdf.blade.php) masih hardcoded "SMK NEGERI CONTOH" / "Jalan Pendidikan No. 123" | PDF surat menampilkan identitas sekolah yang salah sampai dikonfigurasi |
+| Route `admin.letters.out.print` | ✅ **tetap ada** |
+| `LetterOutController::print()` | ✅ **tetap ada** |
+| Permission `surat.out.print` | ✅ **tetap ada** (admin & superadmin) |
+| Tombol "Cetak" di UI | ❌ **tidak tampil** |
+
+> Alasan: fokus sementara ke fitur penomoran surat. Untuk mengaktifkan kembali, hapus pembungkus komentar Blade tersebut — **tidak** perlu mengubah route, controller, atau permission.
 
 ---
 
@@ -448,7 +475,53 @@ php artisan attendance:notify --excuse         # Kirim notifikasi izin pending
 
 # Scheduler (tambahkan di crontab production)
 # * * * * * cd /path-to-project && php artisan schedule:run >> /dev/null 2>&1
+
+# Update produksi (SATU-SATUNYA jalur yang aman)
+bash update.sh --theme telkom
+# Seeder tambahan dijalankan manual SETELAH update.sh selesai
+php artisan db:seed --class=PageSeeder --force
+php artisan db:seed --class=PermissionSeeder --force
 ```
+
+> ⚠️ **Jangan** menambahkan langkah deploy ad-hoc di luar [`update.sh`](update.sh) (mis. `git pull` manual + `composer install` manual). Script itu memegang guard, maintenance mode, trap rollback, dan smoke test `artisan about`. `RolePermissionSeeder` **tidak boleh** dipanggil dari mana pun.
+
+---
+
+## 🔁 Alur Update & Deploy
+
+[`update.sh`](update.sh) adalah **satu-satunya jalur update produksi**. Jaminan yang dipegang script ini:
+
+| Jaminan | Mekanisme |
+| --- | --- |
+| `git pull` tidak pernah gagal senyap | Guard perubahan lokal sebelum pull ([`update.sh`](update.sh) baris 406–485): perubahan **mode saja** → auto `git checkout -- <file>` (baris 464–465); perubahan **isi nyata** → script **BERHENTI** + instruksi `git stash push -u <file>` (baris 471–476). Konflik merge terdeteksi lebih awal (baris 416–423). |
+| `php artisan` dijamin hidup setelah update | `bootstrap/cache/packages.php` + `services.php` dipurge **sebelum** `composer install` (baris 548–549, alasan di baris 535–544) dan sesudah `artisan down` (baris 555–558); `package:discover` dijalankan sesudahnya dengan retry sekali (baris 581–588); smoke test `artisan about` + auto-recover sekali (baris 597–603). |
+| Situs tidak tertinggal maintenance | `artisan down` sebelum composer/migrate (baris 555–558); `trap` rollback ([`update.sh`](update.sh) baris 292–361) menjalankan `artisan up` di **jalur sukses maupun gagal** (baris 329–333 rollback, baris 780–786 jalur sukses). |
+
+Pemakaian:
+
+```bash
+bash update.sh --theme telkom     # atau: bash update.sh --theme maudu
+PHP_BIN=/www/server/php/83/bin/php bash update.sh --theme maudu   # bila PHP tidak di PATH
+```
+
+> Seeder tambahan (mis. `PageSeeder`, `PermissionSeeder`) dijalankan **manual setelah** `update.sh` selesai — bukan di dalam script. Lihat aturan 28 di bagian Hal Penting.
+
+---
+
+## 🧩 Konfirmasi Destruktif
+
+Semua konfirmasi aksi destruktif memakai **modal aplikasi**, bukan `confirm()` / `alert()` native.
+
+| Bagian | Implementasi |
+| --- | --- |
+| Komponen modal | [`resources/views/components/confirm-modal.blade.php`](resources/views/components/confirm-modal.blade.php) — `<x-confirm-modal />`, native `<dialog>` + `showModal()` (baris 255) + Alpine, CSS inline, **tanpa CDN baru** |
+| Komponen toast | [`resources/views/components/app-toast.blade.php`](resources/views/components/app-toast.blade.php) — `window.appToast(message, type)` (baris 139) dan `window.appAlert(...)` (baris 174) |
+| Cara pakai | `<form data-confirm="..." data-confirm-title="..." data-confirm-label="..." data-confirm-cancel-label="..." data-confirm-variant="danger">` atau `<a data-confirm="...">` (lihat dokumentasi di kepala komponen, baris 11–18) |
+| Handler global | Mengintersepsi fase **capture** untuk `form[data-confirm]` (baris 354–383) dan link/tombol non-submit (baris 384–451); kompatibilitas inline `confirm()` lama diubah jadi `data-confirm` (baris 452–485) |
+| Sifat **fail-closed** | Bila komponen modal tidak ada di halaman, konfirmasi **DITOLAK** + `console.error` — **tidak** fallback ke `confirm()` native |
+| Layout terdaftar (7) | `layouts/app` (baris 106/109), `layouts/guest-book` (66/67), `layouts/guest` (31/32), `components/osis-public/layout` (61/62), `layouts/landing` (109/110), `layouts/telkom` (498/499), `layouts/maudu` (177/178) |
+
+**Larangan**: jangan menambahkan `onclick="return confirm(...)"`, `onsubmit="return confirm(...)"`, atau `alert(...)` baru. Gunakan `data-confirm` + `<x-confirm-modal />` (lihat aturan 32).
 
 ---
 
@@ -791,6 +864,9 @@ php artisan serve
 27. **Reset nomor surat WAJIB konfirmasi literal `RESET`** (validasi `in:RESET` di [`LetterNumberSettingController::reset()`](app/Http/Controllers/LetterNumberSettingController.php)) — jangan melonggarkan validasi ini
 28. **JANGAN memanggil `RolePermissionSeeder` dari script deploy** ([`update.sh`](update.sh) / [`deploy.sh`](deploy.sh)) — seeder itu `@deprecated` dan **DESTRUKTIF**: ia memberi role `admin` semua permission kecuali `users.*` (≈147), sehingga admin mendapat `surat.settings` / `surat.out.delete` / `surat.out.edit_number` / `surat.in.delete` yang seharusnya khusus superadmin. Script deploy hanya boleh menjalankan urutan `RoleSeeder` → `PermissionSeeder` → `AttendanceSettingSeeder`. Bila `RolePermissionSeeder` terlanjur dijalankan di server, jalankan ulang `php artisan db:seed --class=PermissionSeeder --force` untuk mencabut kebocoran (daftar superadmin-only di [`PermissionSeeder`](database/seeders/PermissionSeeder.php) bersifat **otoritatif** — `reject()` saat `syncPermissions`)
 29. **`.env.production.telkom` & `.env.production.maudu` HARUS tetap ter-track git** — isinya **100% PLACEHOLDER** (tidak ada nilai rahasia) dan [`deploy.sh`](deploy.sh) baris 132/139/165–167 memakainya sebagai template `.env` untuk instalasi baru. Jangan meng-`git rm --cached` keduanya tanpa mengganti mekanisme template di `deploy.sh`. Keduanya dikecualikan eksplisit di [`.gitignore`](.gitignore) (`!.env.production.telkom`, `!.env.production.maudu`)
+30. **Satu kemampuan = satu nama permission** — Jangan menambah nama permission baru di route tanpa mendeklarasikannya di [`PermissionSeeder`](database/seeders/PermissionSeeder.php). Akibatnya `CheckPermission` → `PermissionDoesNotExist` → **403** (bug gate nyata, seperti kasus `themes.view`/`themes.edit` vs `theme.view`/`theme.manage` yang sudah diperbaiki 2026-12-05). Nama permission tema **hanya** singular: `theme.view` & `theme.manage`
+31. **Himpunan permission `admin` bersifat deterministik (143)** — Jangan menambah permission ke role `admin` lewat `RolePermissionSeeder` atau script ad-hoc. Satu-satunya sumber adalah `$adminModulePermissionNames` + merge non-destruktif di [`PermissionSeeder`](database/seeders/PermissionSeeder.php). Verifikasi: `migrate:fresh --seed` harus menghasilkan 143 untuk admin dan 147 untuk superadmin, **tanpa** warn `NOT FOUND`
+32. **JANGAN membuat `confirm()`/`alert()` native baru** — Pakai `data-confirm` + `<x-confirm-modal />` (`resources/views/components/confirm-modal.blade.php`) dan `window.appToast()`/`appAlert()` (`resources/views/components/app-toast.blade.php`). Konfirmasi bersifat **fail-closed**: bila komponen tidak ada di layout, aksi ditolak + `console.error`, bukan fallback ke dialog native
 
 ### ✅ Dead Code Sudah Dihapus (siklus 2026-12-05)
 
@@ -843,12 +919,14 @@ Per 2026-12-05 **tidak ada bug pre-existing yang terbuka**. Tiga bug terakhir �
 
 Satu-satunya test yang masih gagal (`LetterControllerTest::outgoing letter sequence number increments`) adalah **keputusan produk yang sengaja**, bukan bug: sistem memblokir penerbitan nomor surat baru sampai scan surat sebelumnya diunggah sehingga `$letter2->sequence_number` bernilai `null`. Jangan "memperbaiki"-nya tanpa keputusan pemilik modul.
 
-### ⚠️ Known Issue Baru yang BELUM Diperbaiki (2026-12-05)
+### 🐛 Bug Gate Tema Sudah Diperbaiki (2026-12-05)
 
-Dua cacat laten **ditemukan** pada siklus enhancement modul surat dan **sengaja TIDAK diperbaiki** (di luar lingkup):
+| # | Lokasi | Masalah lama | Perbaikan |
+| --- | --- | --- | --- |
+| 1 | [`routes/modules/admin-core.php`](routes/modules/admin-core.php:170) | Group `admin/settings/themes*` memakai `permission:themes.view` / `permission:themes.edit` (**PLURAL**) yang **tidak pernah dideklarasikan** di `PermissionSeeder` → `PermissionDoesNotExist` → **403**; admin tidak bisa membuka menu Tema pada instalasi bersih | Seluruh 13 route diganti ke nama **singular** yang terbukti dideklarasikan: `theme.view` (7 route baca) & `theme.manage` (6 route ubah/kelola). Komentar penjaga ditambahkan di dalam blok route |
+| 2 | [`database/seeders/PermissionSeeder.php`](database/seeders/PermissionSeeder.php) baris ~1279 | Himpunan `$adminModulePermissionNames` masih memuat `'themes.view', 'themes.edit'` → seeder **selalu** mencetak warn `NOT FOUND` palsu | Dua entri plural **dihapus** (145 → **143** nama). Karena keempat permission surat superadmin-only memang tidak ada di himpunan, hasil akhir role `admin` tetap **143**. Seeder kini bersih tanpa warn |
 
-1. Template `contact` di [`pages/templates/contact.blade.php`](resources/views/pages/templates/contact.blade.php) memanggil `route('contact.store')` yang tidak terdefinisi → halaman 500 bila admin memilih template tersebut.
-2. KOP di [`admin/letters/out/pdf.blade.php`](resources/views/admin/letters/out/pdf.blade.php) masih hardcoded "SMK NEGERI CONTOH" / "Jalan Pendidikan No. 123".
+Bukti verifikasi: `php artisan route:list --path=admin/settings/themes` mencetak `CheckPermission:theme.view` (7) dan `CheckPermission:theme.manage` (6); `hasAnyPermission(['theme.view'])` & `hasAnyPermission(['theme.manage'])` bernilai **true** untuk role `admin` maupun `superadmin` pada DB SQLite hasil `migrate:fresh --seed`.
 
 > Detail sisa item struktural penomoran (R9 index `counter_unique` tidak efektif karena `month` nullable, R10 `period_mode='all'` setara `'year'`, R11 `letters.letter_number` belum unique di DB) ada di [`plans/surat-keluar-enhancement-plan.md`](plans/surat-keluar-enhancement-plan.md) bagian "STATUS IMPLEMENTASI".
 
@@ -868,6 +946,21 @@ Riwayat tahap:
 Satu-satunya kegagalan tersisa adalah `LetterControllerTest::outgoing letter sequence number increments` — **keputusan produk, bukan bug** (aturan bisnis: nomor surat baru diblokir sampai scan surat sebelumnya diunggah, sehingga `$letter2->sequence_number` bernilai `null`). Test **tidak diubah**. `1 skipped` adalah pre-existing dan tidak berubah.
 
 > ⚠️ Suite **belum** 100% hijau — namun kegagalan yang tersisa adalah keputusan bisnis, bukan regresi. Rincian per item ada di [`plans/project-onboarding-analysis.md`](plans/project-onboarding-analysis.md) bagian "Pembaruan: Siklus Perbaikan (Desember 2026)".
+
+#### Filter test yang dijalankan pada siklus perbaikan gate tema (2026-12-05) — SEMUA HIJAU
+
+| Filter | Hasil |
+| --- | --- |
+| `--filter=Permission` | **19 passed** (34 assertions) |
+| `--filter=RolePermissionTest` | **10 passed** (19 assertions) |
+| `--filter=SettingsControllerTest` | **9 passed** (17 assertions) |
+| `--filter=SarprasTest` | 18 passed |
+| `--filter=EventControllerTest` | 14 passed |
+| `--filter=PageControllerTest` | 16 passed |
+| `--filter=LetterOutCrudTest` | 7 passed |
+| `--filter=LetterInCrudTest` | 6 passed |
+
+> Full suite **tidak** dijalankan pada siklus ini — jangan mengklaim full suite hijau. Angka baseline full suite tetap **1 failed / 436 passed / 1 skipped (1594 assertions)** dari siklus sebelumnya.
 
 ### ⚠️ Risiko Deploy: Classmap Composer Stale
 

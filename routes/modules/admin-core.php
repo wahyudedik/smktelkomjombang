@@ -167,36 +167,44 @@ Route::middleware(['auth', 'verified', 'role:admin|superadmin', 'permission:sett
     Route::post('/settings/seo', [SettingsController::class, 'updateSeoSettings'])->name('settings.seo.update')->middleware('permission:settings.manage');
 
     // Theme Settings Management Routes
+    //
+    // ⚠️ GATE WAJIB memakai nama permission SINGULAR yang benar-benar dideklarasikan
+    // di PermissionSeeder: `theme.view` (lihat/baca) dan `theme.manage` (ubah/kelola).
+    // Dulu blok ini memakai `themes.view` / `themes.edit` (PLURAL) yang TIDAK PERNAH
+    // dideklarasikan seeder mana pun (hanya lahir dari RolePermissionSeeder yang
+    // @deprecated) sehingga CheckPermission -> PermissionDoesNotExist -> 403, dan
+    // menu Tema tidak bisa dibuka admin pada instalasi bersih.
+    // Aturan: satu kemampuan = satu nama permission. JANGAN dikembalikan ke plural.
     Route::prefix('settings/themes')->name('themes.')->group(function () {
-        Route::get('/', [ThemeSettingController::class, 'index'])->name('index')->middleware('permission:themes.view');
-        Route::get('/{theme}/edit', [ThemeSettingController::class, 'edit'])->name('edit')->middleware('permission:themes.edit');
-        Route::put('/{theme}', [ThemeSettingController::class, 'update'])->name('update')->middleware('permission:themes.edit');
+        Route::get('/', [ThemeSettingController::class, 'index'])->name('index')->middleware('permission:theme.view');
+        Route::get('/{theme}/edit', [ThemeSettingController::class, 'edit'])->name('edit')->middleware('permission:theme.manage');
+        Route::put('/{theme}', [ThemeSettingController::class, 'update'])->name('update')->middleware('permission:theme.manage');
         Route::post('/{theme}/seed-defaults', [ThemeSettingController::class, 'seedDefaults'])
-            ->middleware(['permission:themes.edit', 'throttle:bulk']) // Max 5 seed operations per minute
+            ->middleware(['permission:theme.manage', 'throttle:bulk']) // Max 5 seed operations per minute
             ->name('seed-defaults');
         Route::post('/{theme}/reset-defaults', [ThemeSettingController::class, 'resetDefaults'])
-            ->middleware(['permission:themes.edit', 'throttle:bulk']) // Max 5 reset operations per minute
+            ->middleware(['permission:theme.manage', 'throttle:bulk']) // Max 5 reset operations per minute
             ->name('reset-defaults');
 
         // P3-6.1: Theme Preview
-        Route::get('/{theme}/preview', [ThemeSettingController::class, 'preview'])->name('preview')->middleware('permission:themes.view');
+        Route::get('/{theme}/preview', [ThemeSettingController::class, 'preview'])->name('preview')->middleware('permission:theme.view');
 
         // P3-6.2: Theme Clone
         Route::post('/{theme}/clone', [ThemeSettingController::class, 'cloneTheme'])
-            ->middleware(['permission:themes.edit', 'throttle:bulk']) // Max 5 clone operations per minute
+            ->middleware(['permission:theme.manage', 'throttle:bulk']) // Max 5 clone operations per minute
             ->name('clone');
 
         // P3-6.3: Import/Export
-        Route::get('/{theme}/export', [ThemeSettingController::class, 'exportTheme'])->name('export')->middleware('permission:themes.view');
-        Route::get('/{theme}/import', [ThemeSettingController::class, 'importForm'])->name('import')->middleware('permission:themes.view');
-        Route::post('/{theme}/import', [ThemeSettingController::class, 'importTheme'])->name('import-process')->middleware('permission:themes.edit');
+        Route::get('/{theme}/export', [ThemeSettingController::class, 'exportTheme'])->name('export')->middleware('permission:theme.view');
+        Route::get('/{theme}/import', [ThemeSettingController::class, 'importForm'])->name('import')->middleware('permission:theme.view');
+        Route::post('/{theme}/import', [ThemeSettingController::class, 'importTheme'])->name('import-process')->middleware('permission:theme.manage');
 
         // P3-6.4: Theme Comparison
-        Route::get('/compare', [ThemeSettingController::class, 'compare'])->name('compare')->middleware('permission:themes.view');
+        Route::get('/compare', [ThemeSettingController::class, 'compare'])->name('compare')->middleware('permission:theme.view');
 
         // P3-6.5: Theme Analytics
-        Route::get('/analytics', [ThemeSettingController::class, 'analytics'])->name('analytics')->middleware('permission:themes.view');
-        Route::get('/analytics/data', [ThemeSettingController::class, 'analyticsData'])->name('analytics-data')->middleware('permission:themes.view');
+        Route::get('/analytics', [ThemeSettingController::class, 'analytics'])->name('analytics')->middleware('permission:theme.view');
+        Route::get('/analytics/data', [ThemeSettingController::class, 'analyticsData'])->name('analytics-data')->middleware('permission:theme.view');
     });
 
     // Analytics Dashboard

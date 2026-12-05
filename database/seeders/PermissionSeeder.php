@@ -1190,13 +1190,14 @@ class PermissionSeeder extends Seeder
             // produksi (143 permission), TANPA bergantung pada RolePermissionSeeder
             // yang @deprecated & destruktif.
             //
-            // Bila `themes.view` / `themes.edit` dilaporkan "NOT FOUND" saat seeding,
-            // itu BUKAN salah ketik: route `admin/settings/themes/*`
-            // (routes/modules/admin-core.php baris 171-199) menunjuk permission
-            // PLURAL yang tidak pernah dideklarasikan di seeder mana pun —
-            // ia hanya dibuat oleh RolePermissionSeeder yang @deprecated.
-            // Sengaja hanya di-warn (bukan di-abort) agar seeder tetap idempoten
-            // dan masalah gate-nya terlihat jelas di log deploy.
+            // Nama permission TEMA di sini sengaja HANYA bentuk singular
+            // (`theme.view` / `theme.manage`) — sesuai deklarasi resmi di atas
+            // dan sesuai gate route `admin/settings/themes/*`
+            // (routes/modules/admin-core.php). Bentuk PLURAL (`themes.view` /
+            // `themes.edit`) sudah DIHAPUS dari himpunan ini karena tidak pernah
+            // dideklarasikan dan hanya lahir dari RolePermissionSeeder @deprecated;
+            // mempertahankannya membuat seeder selalu mencetak warn NOT FOUND palsu.
+            // Bila ada nama "NOT FOUND" saat seeding, itu penanda bug gate nyata.
             $adminModulePermissionNames = [
                 // Dashboard
                 'dashboard.view', 'dashboard.manage',
@@ -1275,10 +1276,9 @@ class PermissionSeeder extends Seeder
                 // Settings
                 'settings.view', 'settings.manage', 'settings.landing-page',
 
-                // Theme — `theme.*` (singular) = dipakai navigasi; `themes.*` (plural)
-                // = diminta gate route ThemeSettingController (belum dideklarasikan).
+                // Theme — HANYA singular; gate route `settings/themes/*`
+                // dan navigasi sama-sama memakai `theme.view` / `theme.manage`.
                 'theme.view', 'theme.manage',
-                'themes.view', 'themes.edit',
 
                 // Attendance (14 permission, juga di-merge via module=attendance)
                 'attendance.view', 'attendance.report', 'attendance.export',
