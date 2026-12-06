@@ -9,11 +9,18 @@ use Spatie\Permission\Models\Role;
 class PermissionSeeder extends Seeder
 {
     /**
-     * Run the database seeds.
+     * Deklarasi permission inti (OTORITATIF) untuk PermissionSeeder.
+     *
+     * Dipisah ke method statis agar bisa dipakai ulang oleh command audit
+     * `permissions:prune-orphans` TANPA menduplikasi daftar nama secara manual
+     * (rawan drift). Seeder sendiri memakai method ini sehingga perilakunya
+     * identik dengan sebelumnya.
+     *
+     * @return array<int, array<string, string>>
      */
-    public function run(): void
+    public static function permissionDefinitions(): array
     {
-        $permissions = [
+        return [
             // Dashboard permissions
             [
                 'name' => 'dashboard.view',
@@ -1105,6 +1112,38 @@ class PermissionSeeder extends Seeder
                 'guard_name' => 'web',
             ],
         ];
+    }
+
+    /**
+     * Gabungan nama permission OTORITATIF (satu-satunya sumber kebenaran).
+     *
+     * Sumber:
+     *  - PermissionSeeder::permissionDefinitions() — permission inti (129 nama)
+     *  - RoleSeeder::permissionNames()            — permission pembentuk modul
+     *    legacy `{module}.{action}` (18 nama)
+     *
+     * Total pada instalasi bersih = 147. Nama yang TIDAK ada di daftar ini
+     * adalah ORPHAN (mis. artefak RolePermissionSeeder @deprecated:
+     * `themes.view`, `themes.edit`, `users.read`, `users.update`).
+     *
+     * @return array<int, string>
+     */
+    public static function authoritativePermissionNames(): array
+    {
+        $fromDefinitions = array_map(
+            static fn (array $definition): string => $definition['name'],
+            static::permissionDefinitions()
+        );
+
+        return array_values(array_unique(array_merge(
+            $fromDefinitions,
+            RoleSeeder::permissionNames()
+        )));
+    }
+
+    public function run(): void
+    {
+        $permissions = static::permissionDefinitions();
 
         foreach ($permissions as $permissionData) {
             Permission::updateOrCreate(
@@ -1346,6 +1385,13 @@ class PermissionSeeder extends Seeder
                 'users.update',
             ];
 
+            // Himpunan nama permission OTORITATIF (satu-satunya sumber kebenaran).
+            // Dipakai untuk mencabut SEMUA permission non-otoritatif dari role admin,
+            // sehingga orphan masa depan (mis. `themes.view` / `themes.edit` yang
+            // dihapus dari $adminModulePermissionNames pada commit 3e8607d) otomatis
+            // tercabut tanpa perlu menambahkannya ke daftar hardcode.
+            $authoritativeNames = static::authoritativePermissionNames();
+
             // whereIn di atas otomatis melewati permission yang belum ter-seed (tidak error).
             //
             // Komposisi himpunan final role admin (DETERMINISTIK):
@@ -1354,11 +1400,13 @@ class PermissionSeeder extends Seeder
             //   (b) seluruh permission module=attendance,
             //   (c) 8 permission surat operasional,
             //   (d) $adminModulePermissions (daftar eksplisit hasil enumerasi gate route),
-            // lalu unique('id'), cabut permission khusus superadmin, dan cabut artefak
-            // RolePermissionSeeder.
+            // lalu unique('id'), cabut permission khusus superadmin, cabut artefak
+            // RolePermissionSeeder, dan cabut SEMUA permission non-otoritatif.
             //
-            // Invariant hasil: admin = (seluruh permission di DB) − 4 surat superadmin-only
-            // (untuk DB bersih: 147 − 4 = 143, sama dengan kondisi produksi).
+            // Invariant hasil: admin = (seluruh permission OTORITATIF di DB) − 4 surat
+            // superadmin-only. DB bersih: 147 − 4 = 143. DB tercemar (pernah menjalankan
+            // RolePermissionSeeder): orphan seperti `themes.view`/`themes.edit` TIDAK
+            // ikut dipertahankan meski barisnya masih ada di tabel `permissions`.
             $adminDesiredPermissions = $adminRole->permissions()
                 ->get()
                 ->merge($attendancePermissions)
@@ -1367,11 +1415,21 @@ class PermissionSeeder extends Seeder
                 ->unique('id')
                 ->reject(fn ($permission) => in_array($permission->name, $superadminOnlySuratNames, true))
                 ->reject(fn ($permission) => in_array($permission->name, $adminLegacyArtifactNames, true))
+                ->reject(fn ($permission) => !in_array($permission->name, $authoritativeNames, true))
                 ->values();
 
-            $revokedLegacyArtifacts = $adminRole->permissions()
-                ->get()
+            // Snapshot permission admin SEBELUM sync — dipakai untuk melaporkan
+            // permission non-otoritatif yang benar-benar tercabut.
+            $adminPermissionsBeforeSync = $adminRole->permissions()->get();
+
+            $revokedLegacyArtifacts = $adminPermissionsBeforeSync
                 ->filter(fn ($permission) => in_array($permission->name, $adminLegacyArtifactNames, true))
+                ->values();
+
+            // Permission yang dipegang admin tetapi TIDAK otoritatif (orphan).
+            $revokedNonAuthoritative = $adminPermissionsBeforeSync
+                ->reject(fn ($permission) => in_array($permission->name, $authoritativeNames, true))
+                ->reject(fn ($permission) => in_array($permission->name, $adminLegacyArtifactNames, true))
                 ->values();
 
             $adminRole->syncPermissions($adminDesiredPermissions);
@@ -1380,6 +1438,13 @@ class PermissionSeeder extends Seeder
                 $this->command->warn(
                     'Revoked deprecated RolePermissionSeeder artifacts from admin role: '
                     . $revokedLegacyArtifacts->pluck('name')->implode(', ')
+                );
+            }
+
+            if ($revokedNonAuthoritative->isNotEmpty()) {
+                $this->command->warn(
+                    'Revoked non-authoritative permissions from admin role: '
+                    . $revokedNonAuthoritative->pluck('name')->implode(', ')
                 );
             }
 

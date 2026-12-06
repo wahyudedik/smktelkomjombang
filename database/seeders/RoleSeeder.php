@@ -12,8 +12,51 @@ use Illuminate\Support\Facades\DB;
 class RoleSeeder extends Seeder
 {
     /**
+     * Modul yang permission legacy `{module}.{action}`-nya dibuat seeder ini.
+     *
+     * @var array<int, string>
+     */
+    private const MODULES = [
+        'instagram',
+        'pages',
+        'guru',
+        'siswa',
+        'osis',
+        'lulus',
+        'sarpras',
+    ];
+
+    /**
+     * Aksi yang dibangkitkan untuk setiap modul.
+     *
+     * @var array<int, string>
+     */
+    private const ACTIONS = ['create', 'read', 'update', 'delete'];
+
+    /**
+     * Daftar nama permission OTORITATIF yang dibuat RoleSeeder (18 nama).
+     *
+     * Dipakai ulang oleh PermissionSeeder::authoritativePermissionNames() dan
+     * command `permissions:prune-orphans` agar daftar tidak terduplikasi.
+     *
+     * @return array<int, string>
+     */
+    public static function permissionNames(): array
+    {
+        $names = [];
+
+        foreach (self::MODULES as $module) {
+            foreach (self::ACTIONS as $action) {
+                $names[] = "{$module}.{$action}";
+            }
+        }
+
+        return $names;
+    }
+
+    /**
      * Run the database seeds.
-     * 
+     *
      * This seeder creates CORE system roles only.
      * Custom roles can be created via admin interface at /admin/roles or /admin/role-permissions
      */
@@ -35,26 +78,12 @@ class RoleSeeder extends Seeder
                 ]);
             }
 
-            // Create permissions for each module
-            $modules = [
-                'instagram',
-                'pages',
-                'guru',
-                'siswa',
-                'osis',
-                'lulus',
-                'sarpras'
-            ];
-
-            $actions = ['create', 'read', 'update', 'delete'];
-
-            foreach ($modules as $module) {
-                foreach ($actions as $action) {
-                    Permission::firstOrCreate([
-                        'name' => "{$module}.{$action}",
-                        'guard_name' => 'web'
-                    ]);
-                }
+            // Create permissions for each module (daftar otoritatif di permissionNames()).
+            foreach (self::permissionNames() as $permissionName) {
+                Permission::firstOrCreate([
+                    'name' => $permissionName,
+                    'guard_name' => 'web'
+                ]);
             }
 
             // Assign all permissions to superadmin

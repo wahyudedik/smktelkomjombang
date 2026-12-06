@@ -425,12 +425,18 @@ Permission baru pada siklus ini **hanya satu**: `surat.out.edit_number` ([`Permi
 
 | Aspek | Fakta |
 | --- | --- |
-| Sumber kebenaran | Himpunan eksplisit `$adminModulePermissionNames` (**143 nama**) di [`PermissionSeeder`](database/seeders/PermissionSeeder.php) baris ~1199–1298, disusun dari enumerasi gate `role:admin\|superadmin` di [`routes/modules/`](routes/modules) + permission operasional modul. Sebelum siklus ini berisi 145 entri karena masih memuat 2 nama plural yang tidak dideklarasikan (`themes.view`, `themes.edit`) |
-| Total permission di DB | **147** (superadmin memegang seluruhnya) |
-| Milik role `admin` | **143** = 147 − 4 permission surat khusus superadmin (`surat.settings`, `surat.out.delete`, `surat.out.edit_number`, `surat.in.delete`) |
+| Sumber kebenaran | Himpunan eksplisit `$adminModulePermissionNames` (**143 nama**) di [`PermissionSeeder`](database/seeders/PermissionSeeder.php) baris ~1201–1304, disusun dari enumerasi gate `role:admin\|superadmin` di [`routes/modules/`](routes/modules) + permission operasional modul |
+| Himpunan otoritatif (untuk pembersihan) | `PermissionSeeder::authoritativePermissionNames()` — **147 nama** = 129 dari `permissionDefinitions()` (PermissionSeeder) + 18 dari `RoleSeeder::permissionNames()` (`{module}.{action}` untuk instagram/pages/guru/siswa/osis/lulus/sarpras). Dipakai ulang oleh command [`permissions:prune-orphans`](app/Console/Commands/PruneOrphanPermissions.php) — **tidak** ada duplikasi daftar |
+| Total permission — DB **bersih** | **147** (superadmin memegang seluruhnya) |
+| Milik role `admin` — DB **bersih** | **143** = 147 − 4 permission surat khusus superadmin (`surat.settings`, `surat.out.delete`, `surat.out.edit_number`, `surat.in.delete`) |
+| Total permission — DB **tercemar** (pernah menjalankan `RolePermissionSeeder`) | **151** = 147 deklarasi + 4 orphan (`themes.view`, `themes.edit`, `users.read`, `users.update`) |
+| Milik role `admin` — DB **tercemar** (sebelum seeder diperbaiki) | **145** = 143 + `themes.view` + `themes.edit` (hanya `users.read`/`users.update` yang dulu dicabut) |
+| Milik role `admin` — DB **tercemar** setelah `PermissionSeeder` dijalankan ulang | **143** — seeder mencabut SEMUA permission non-otoritatif (log: `Revoked non-authoritative permissions from admin role: themes.view, themes.edit`) |
+| Superadmin di DB tercemar | tetap **151** selama baris orphan belum dihapus — superadmin memang memegang semua permission yang ADA di DB |
+| Penghapusan baris orphan | **TIDAK** dilakukan seeder (seeder tidak menghapus baris `permissions`). Jalankan `php artisan permissions:prune-orphans --prune --force` → total kembali **147**, superadmin **147** |
 | Warn `Admin module permissions NOT FOUND in DB (...)` | **Penanda bug gate**, bukan kegagalan seeder: route meminta nama permission yang belum dideklarasikan → `CheckPermission` → `PermissionDoesNotExist` → 403 |
-| Artefak `RolePermissionSeeder` | `users.read` / `users.update` otomatis **dicabut** (`reject()`) saat `syncPermissions` |
-| Idempoten | Dijalankan 2× hasil tetap **143**; setelah `RolePermissionSeeder` tercemar, seeder ini **memulihkan** kondisi |
+| Artefak `RolePermissionSeeder` | `users.read` / `users.update` dicabut via `$adminLegacyArtifactNames`; **semua** nama non-otoritatif lain (mis. `themes.view`/`themes.edit`) dicabut otomatis via `reject(fn ($p) => !in_array($p->name, $authoritativeNames, true))` — sehingga orphan masa depan ikut bersih tanpa hardcode |
+| Idempoten | Dijalankan 2× hasil tetap **143**; setelah `RolePermissionSeeder` tercemar, seeder ini **memulihkan** role admin ke 143 |
 | Nama permission tema | **HANYA** singular: `theme.view` (lihat) & `theme.manage` (kelola). Bentuk plural `themes.view`/`themes.edit` sudah dihapus dari route maupun himpunan admin |
 
 ### ⚠️ Route ordering
@@ -482,8 +488,12 @@ php -l app/Http/Controllers/LandingController.php
 php artisan migrate
 php artisan db:seed
 
-# Modul surat — audit nomor duplikat (READ-ONLY, WAJIB sebelum migrate saat deploy)
+# Modul surat — audit nomor duplikat (READ-ONLY, jalankan SETELAH update.sh / pull)
 php artisan letters:duplicate-numbers
+
+# Bersihkan permission yatim (sisa RolePermissionSeeder). Dry-run default:
+php artisan permissions:prune-orphans
+php artisan permissions:prune-orphans --prune --force   # benar-benar hapus
 
 # Attendance commands
 php artisan attendance:mark-alpha              # Tandai alpha otomatis (default: hari ini)
@@ -518,9 +528,18 @@ php artisan db:seed --class=PermissionSeeder --force
 
 #### Urutan deploy modul surat (R11)
 
-> **Urutan deploy (WAJIB, sebelum `php artisan migrate`):** jalankan `php artisan letters:duplicate-numbers`. **Bila output BERSIH** → `php artisan migrate` akan memasang `letters_letter_number_unique`. **Bila ADA duplikat** → migrasi R11 **tidak gagal** (warn + skip). Perbaiki nomor lewat UI "Edit Nomor Surat", lalu jalankan `php artisan migrate` ulang.
+> ⚠️ **KOREKSI 2026-12-06 — urutan lama SALAH.** Dokumentasi sebelumnya menyuruh menjalankan `php artisan letters:duplicate-numbers` **SEBELUM** `update.sh`. Itu **mustahil**: perintahnya baru ada setelah commit di-pull. Di produksi perintah itu gagal dengan `There are no commands defined in the "letters" namespace` (bukti nyata dari deploy 2026-12-06).
 
-Alasan: migration R11 bersifat **fail-safe** — bila menemukan duplikat ia mencetak `warn()` lalu `return` tanpa memasang index, sehingga deploy produksi tidak pernah terblokir. Konsekuensinya index baru terpasang pada `migrate` berikutnya, setelah data dibersihkan.
+**Urutan yang BENAR:**
+
+```bash
+bash update.sh --theme telkom              # menarik commit + memasang migrasi
+                                           # (R11 fail-safe: warn+skip bila duplikat)
+php artisan letters:duplicate-numbers      # audit SETELAH pull
+                                           # BERSIH = index sudah terpasang
+```
+
+Penjelasan: `letters:duplicate-numbers` adalah **audit pasca-deploy**, bukan prasyarat. Migration R11 dijalankan oleh `update.sh` dan bersifat **fail-safe** — bila menemukan duplikat ia mencetak `warn()` lalu `return` tanpa memasang index, sehingga deploy produksi tidak pernah terblokir. Bila audit menemukan duplikat: migrasi R11 **sudah** skip index saat deploy; perbaiki nomor lewat UI "Edit Nomor Surat", lalu jalankan `php artisan migrate` ulang untuk memasang index.
 
 Pemakaian:
 
@@ -530,6 +549,19 @@ PHP_BIN=/www/server/php/83/bin/php bash update.sh --theme maudu   # bila PHP tid
 ```
 
 > Seeder tambahan (mis. `PageSeeder`, `PermissionSeeder`) dijalankan **manual setelah** `update.sh` selesai — bukan di dalam script. Lihat aturan 28 di bagian Hal Penting.
+
+#### Urutan pembersihan permission orphan (pasca-deploy, 2026-12-06)
+
+DB produksi yang pernah menjalankan `RolePermissionSeeder` menyimpan 4 permission yatim (`themes.view`, `themes.edit`, `users.read`, `users.update`) sehingga total = **151** (bukan 147) dan role `admin` = **145** (bukan 143).
+
+```bash
+bash update.sh --theme telkom                              # 1. pull + migrate
+php artisan db:seed --class=PermissionSeeder --force       # 2. cabut non-otoritatif dari admin → 143
+php artisan permissions:prune-orphans                      # 3. dry-run: lihat 4 orphan
+php artisan permissions:prune-orphans --prune --force      # 4. hapus baris orphan → total 147
+```
+
+> `PermissionSeeder` **hanya mencabut** orphan dari role admin (baris permission tetap ada). Penghapusan baris `permissions` dilakukan **terpisah** oleh `permissions:prune-orphans --prune --force`. Setelah keduanya: total = 147, admin = 143, superadmin = 147.
 
 ---
 
@@ -890,12 +922,16 @@ php artisan serve
 28. **JANGAN memanggil `RolePermissionSeeder` dari script deploy** ([`update.sh`](update.sh) / [`deploy.sh`](deploy.sh)) — seeder itu `@deprecated` dan **DESTRUKTIF**: ia memberi role `admin` semua permission kecuali `users.*` (≈147), sehingga admin mendapat `surat.settings` / `surat.out.delete` / `surat.out.edit_number` / `surat.in.delete` yang seharusnya khusus superadmin. Script deploy hanya boleh menjalankan urutan `RoleSeeder` → `PermissionSeeder` → `AttendanceSettingSeeder`. Bila `RolePermissionSeeder` terlanjur dijalankan di server, jalankan ulang `php artisan db:seed --class=PermissionSeeder --force` untuk mencabut kebocoran (daftar superadmin-only di [`PermissionSeeder`](database/seeders/PermissionSeeder.php) bersifat **otoritatif** — `reject()` saat `syncPermissions`)
 29. **`.env.production.telkom` & `.env.production.maudu` HARUS tetap ter-track git** — isinya **100% PLACEHOLDER** (tidak ada nilai rahasia) dan [`deploy.sh`](deploy.sh) baris 132/139/165–167 memakainya sebagai template `.env` untuk instalasi baru. Jangan meng-`git rm --cached` keduanya tanpa mengganti mekanisme template di `deploy.sh`. Keduanya dikecualikan eksplisit di [`.gitignore`](.gitignore) (`!.env.production.telkom`, `!.env.production.maudu`)
 30. **Satu kemampuan = satu nama permission** — Jangan menambah nama permission baru di route tanpa mendeklarasikannya di [`PermissionSeeder`](database/seeders/PermissionSeeder.php). Akibatnya `CheckPermission` → `PermissionDoesNotExist` → **403** (bug gate nyata, seperti kasus `themes.view`/`themes.edit` vs `theme.view`/`theme.manage` yang sudah diperbaiki 2026-12-05). Nama permission tema **hanya** singular: `theme.view` & `theme.manage`
-31. **Himpunan permission `admin` bersifat deterministik (143)** — Jangan menambah permission ke role `admin` lewat `RolePermissionSeeder` atau script ad-hoc. Satu-satunya sumber adalah `$adminModulePermissionNames` + merge non-destruktif di [`PermissionSeeder`](database/seeders/PermissionSeeder.php). Verifikasi: `migrate:fresh --seed` harus menghasilkan 143 untuk admin dan 147 untuk superadmin, **tanpa** warn `NOT FOUND`
+31. **Himpunan permission `admin` bersifat deterministik (143)** — Jangan menambah permission ke role `admin` lewat `RolePermissionSeeder` atau script ad-hoc. Sumbernya adalah `$adminModulePermissionNames` + merge non-destruktif, lalu disaring `reject(fn ($p) => !in_array($p->name, PermissionSeeder::authoritativePermissionNames(), true))` di [`PermissionSeeder`](database/seeders/PermissionSeeder.php) sehingga orphan (mis. `themes.view`/`themes.edit` sisa `RolePermissionSeeder`) otomatis dicabut. Verifikasi: `migrate:fresh --seed` harus menghasilkan 143 untuk admin dan 147 untuk superadmin, **tanpa** warn `NOT FOUND`
 32. **JANGAN membuat `confirm()`/`alert()` native baru** — Pakai `data-confirm` + `<x-confirm-modal />` (`resources/views/components/confirm-modal.blade.php`) dan `window.appToast()`/`appAlert()` (`resources/views/components/app-toast.blade.php`). Konfirmasi bersifat **fail-closed**: bila komponen tidak ada di layout, aksi ditolak + `console.error`, bukan fallback ke dialog native
 33. **JANGAN mengubah kolom `month` di `letter_counters` menjadi `0` untuk menutup `NULL`** — unique index efektif (R9) memakai kolom **VIRTUAL** `scope_key`/`month_key`, sehingga semantik `month = NULL` tetap sah. [`LetterSeeder`](database/seeders/LetterSeeder.php) (`'month' => $format->period_mode == 'month' ? $month : null`) dan `LetterNumberingService::lastIssuedLetter()` (memeriksa `$counter->month !== null`) **tidak boleh** diubah hanya untuk "merapikan" NULL — ubah keduanya hanya dengan keputusan eksplisit
-34. **Migration unique index `letters_letter_number_unique` (R11) bersifat fail-safe** — bila duplikat ada, migration mencetak `warn()` + `return`, **TIDAK** throw. Jangan mengubahnya menjadi throw: itu akan memblokir deploy produksi. Urutan yang benar: `php artisan letters:duplicate-numbers` → perbaiki nomor lewat UI "Edit Nomor Surat" → `php artisan migrate`
+34. **Migration unique index `letters_letter_number_unique` (R11) bersifat fail-safe** — bila duplikat ada, migration mencetak `warn()` + `return`, **TIDAK** throw. Jangan mengubahnya menjadi throw: itu akan memblokir deploy produksi. Urutan yang benar: `bash update.sh --theme telkom` (migrasi R11 jalan, skip bila duplikat) → `php artisan letters:duplicate-numbers` (audit pasca-pull) → bila ada duplikat, perbaiki nomor lewat UI "Edit Nomor Surat" → `php artisan migrate` ulang
 35. **Route file surat WAJIB ber-guard permission** (`surat.out.view` / `surat.in.view`) **dan dideklarasikan sebelum wildcard `{letter}`** — jangan mengembalikan penggunaan `asset('storage/' . $letter->file_path)` di Blade mana pun. Akses berkas harus lewat `route('admin.letters.out.file', $letter->id)` / `route('admin.letters.in.file', $letter->id)` → `showFile()` → `Storage::disk('public')->response()` dengan verifikasi tipe surat + keberadaan file
 36. **Guard wajib-scan di [`LetterOutController::store()`](app/Http/Controllers/LetterOutController.php:118) adalah ATURAN BISNIS, bukan bug** — nomor surat baru diblokir sampai scan surat sebelumnya diunggah agar nomor tidak menumpuk. Jangan melepas guard ini; bila perilaku diubah, itu keputusan produk eksplisit dan harus disertai perubahan test
+37. **Permission yang tidak dideklarasikan seeder adalah ORPHAN** — jangan biarkan menempel di role mana pun. Seeder mencabut otomatis dari admin; baris permission-nya dihapus lewat `php artisan permissions:prune-orphans --prune --force`. Jangan hardcode nama orphan, gunakan [`PermissionSeeder::authoritativePermissionNames()`](database/seeders/PermissionSeeder.php) sebagai satu-satunya sumber kebenaran (147 nama = 129 `permissionDefinitions()` + 18 `RoleSeeder::permissionNames()`)
+38. **Audit `letters:duplicate-numbers` dijalankan SETELAH `update.sh`, bukan sebelum** — command-nya baru ada setelah commit di-pull. Urutan lama di dokumentasi pernah salah dan di produksi gagal dengan `There are no commands defined in the "letters" namespace` (2026-12-06)
+
+> 📌 **Catatan terpisah — `npm audit` (BELUM ditangani, di luar release ini):** deploy produksi melaporkan `25 vulnerabilities (5 moderate, 17 high, 3 critical)` dari `npm audit`. Dicatat sebagai item terpisah dan **tidak** termasuk dalam perbaikan permission orphan ini.
 
 ### ✅ Dead Code Sudah Dihapus (siklus 2026-12-05)
 
@@ -961,7 +997,7 @@ Bukti verifikasi: `php artisan route:list --path=admin/settings/themes` mencetak
 
 ### 🧪 Baseline Test Suite (pembanding masa depan)
 
-Full test suite terakhir (2026-12-06, setelah test aturan wajib-upload scan surat): **0 failed / 448 passed / 1 skipped (1637 assertions)** — diukur dengan `php artisan test` (durasi 303,17 detik). **Suite 100% hijau** — tidak ada lagi kegagalan yang tersisa.
+Full test suite terakhir (2026-12-06, setelah perbaikan permission non-otoritatif + command `permissions:prune-orphans`): **0 failed / 455 passed / 1 skipped (1683 assertions)** — diukur dengan `php artisan test` (durasi 373,03 detik). **Suite 100% hijau** — tidak ada lagi kegagalan yang tersisa.
 
 Riwayat tahap:
 
@@ -973,13 +1009,14 @@ Riwayat tahap:
 | Setelah enhancement modul surat FASE 1–4 (+20 test) | **1 failed / 436 passed / 1 skipped (1594 assertions)** |
 | Setelah R9–R12 (integritas penomoran surat) | **1 failed / 446 passed / 1 skipped (1621 assertions)** |
 | Setelah test aturan wajib-upload scan surat (2026-12-06) | **0 failed / 448 passed / 1 skipped (1637 assertions)** |
+| Setelah perbaikan permission non-otoritatif + `permissions:prune-orphans` (2026-12-06) | **0 failed / 455 passed / 1 skipped (1683 assertions)** |
 
 Kegagalan terakhir (`LetterControllerTest::outgoing letter sequence number increments`) **sudah beres** (2026-12-06) dengan cara **memperbaiki test**, bukan melonggarkan aturan bisnis. Test lama mengunci perilaku yang salah: ia membaca `$letter2->sequence_number` padahal sistem — sesuai aturan bisnis — sengaja memblokir penerbitan nomor baru sampai scan surat sebelumnya diunggah (`LetterOutController::store()` baris 118–120). Test itu dipecah menjadi dua:
 
 - `outgoing letter number is blocked until previous letter scan is uploaded` — surat kedua **tidak tercipta**, `assertSessionHasErrors(['error'])`, jumlah baris `letters` `type='outgoing'` tidak bertambah, dan `letter_counters.current_value` tetap 1 (nomor tidak "dibakar").
 - `outgoing letter number is issued after previous letter scan is uploaded` — setelah `file_path` surat pertama terisi (scan diunggah), surat kedua terbit dengan `sequence_number` 2, `letter_number` berbeda (`/002/UND/2026`), dan `letter_counters.current_value` naik ke 2.
 
-**Perbandingan dengan baseline sebelumnya (1 failed / 446 passed / 1 skipped / 1621 assertions):** selisih menjadi **0 failed / 448 passed / 1 skipped / 1637 assertions**. Jumlah test bertambah 1 (446 → 447 test berjalan, 448 "passed" termasuk satu test yang sebelumnya gagal) karena satu test dipecah menjadi dua (+1 test), assertions bertambah +16 (1621 → 1637) dari assertion baru pada kedua test aturan bisnis. `1 skipped` adalah pre-existing dan tidak berubah.
+**Perbandingan dengan baseline sebelumnya (0 failed / 448 passed / 1 skipped / 1637 assertions):** selisih menjadi **0 failed / 455 passed / 1 skipped / 1683 assertions**. [`tests/Feature/PermissionPruneOrphanTest.php`](tests/Feature/PermissionPruneOrphanTest.php) menambah **7 test** (+7 passed: 448 → 455) dan **46 assertions** (1637 → 1683). `1 skipped` adalah pre-existing dan tidak berubah.
 
 > ✅ Suite **100% hijau** — tidak ada kegagalan tersisa. Rincian per item ada di [`plans/project-onboarding-analysis.md`](plans/project-onboarding-analysis.md) bagian "Pembaruan: Siklus Perbaikan (Desember 2026)".
 
@@ -996,7 +1033,7 @@ Kegagalan terakhir (`LetterControllerTest::outgoing letter sequence number incre
 | `--filter=LetterOutCrudTest` | 7 passed |
 | `--filter=LetterInCrudTest` | 6 passed |
 
-> Full suite **tidak** dijalankan pada siklus gate tema ini (hanya filter di atas) — jangan mengklaim full suite hijau dari siklus tersebut. Setelah test aturan wajib-upload scan surat (2026-12-06), full suite **diukur ulang**: **0 failed / 448 passed / 1 skipped (1637 assertions)** (lihat bagian atas).
+> Full suite **tidak** dijalankan pada siklus gate tema ini (hanya filter di atas) — jangan mengklaim full suite hijau dari siklus tersebut. Setelah perbaikan permission non-otoritatif + command `permissions:prune-orphans` (2026-12-06), full suite **diukur ulang**: **0 failed / 455 passed / 1 skipped (1683 assertions)** (lihat bagian atas).
 
 ### ⚠️ Risiko Deploy: Classmap Composer Stale
 
