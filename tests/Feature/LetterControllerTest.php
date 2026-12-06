@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Letter;
+use App\Models\LetterCounter;
 use App\Models\LetterFormat;
 use App\Models\LetterFormatSegment;
 use App\Models\LetterActivityLog;
@@ -438,19 +439,27 @@ class LetterControllerTest extends TestCase
         $response->assertSessionHasErrors(['letter_format_id']);
     }
 
-    public function test_outgoing_letter_sequence_number_increments(): void
+    // ATURAN BISNIS (bukan bug): nomor surat baru hanya boleh terbit setelah scan
+    // surat sebelumnya diunggah. Tujuannya mencegah nomor menumpuk tanpa arsip.
+    // Lihat guard di LetterOutController::store() (baris ~118-120):
+    // `if ($lastLetter && !$lastLetter->file_path) return back()->withErrors(...)`.
+    public function test_outgoing_letter_number_is_blocked_until_previous_letter_scan_is_uploaded(): void
     {
-        // Create first letter
+        // Surat pertama terbit normal (belum ada surat sebelumnya yang menghalangi).
         $this->actingAs($this->admin)
             ->post(route('admin.letters.out.store'), [
                 'letter_format_id' => $this->letterFormat->id,
                 'letter_date' => '2026-06-15',
                 'recipient' => 'Recipient 1',
                 'subject' => 'Subject 1',
-            ]);
+            ])->assertSessionHas('success');
 
-        // Create second letter
-        $this->actingAs($this->admin)
+        $letter1 = Letter::where('recipient', 'Recipient 1')->firstOrFail();
+        $this->assertEquals(1, $letter1->sequence_number);
+        $this->assertNull($letter1->file_path, 'Surat pertama sengaja belum punya scan.');
+
+        // Surat kedua DIBLOKIR karena surat pertama belum di-upload scan-nya.
+        $response = $this->actingAs($this->admin)
             ->post(route('admin.letters.out.store'), [
                 'letter_format_id' => $this->letterFormat->id,
                 'letter_date' => '2026-06-16',
@@ -458,11 +467,67 @@ class LetterControllerTest extends TestCase
                 'subject' => 'Subject 2',
             ]);
 
-        $letter1 = Letter::where('recipient', 'Recipient 1')->first();
-        $letter2 = Letter::where('recipient', 'Recipient 2')->first();
+        // Guard memakai back()->withErrors(['error' => ...]) — bukan abort().
+        $response->assertSessionHasErrors(['error']);
 
-        $this->assertEquals(1, $letter1->sequence_number);
-        $this->assertEquals(2, $letter2->sequence_number);
+        // Surat kedua tidak tercipta sama sekali.
+        $this->assertDatabaseMissing('letters', [
+            'recipient' => 'Recipient 2',
+            'type' => 'outgoing',
+        ]);
+        $this->assertSame(
+            1,
+            Letter::where('type', 'outgoing')->where('letter_format_id', $this->letterFormat->id)->count()
+        );
+
+        // Bukti nomor tidak "dibakar": counter tetap 1 (tidak naik ke 2).
+        $counter = LetterCounter::where('letter_format_id', $this->letterFormat->id)->firstOrFail();
+        $this->assertSame(1, (int) $counter->current_value);
+    }
+
+    // ATURAN BISNIS (bukan bug): nomor surat baru hanya boleh terbit setelah scan
+    // surat sebelumnya diunggah. Tujuannya mencegah nomor menumpuk tanpa arsip.
+    // Lihat guard di LetterOutController::store() (baris ~118-120).
+    public function test_outgoing_letter_number_is_issued_after_previous_letter_scan_is_uploaded(): void
+    {
+        Storage::fake('public');
+
+        // Surat pertama terbit, lalu scan-nya "diunggah" (file_path terisi).
+        $this->actingAs($this->admin)
+            ->post(route('admin.letters.out.store'), [
+                'letter_format_id' => $this->letterFormat->id,
+                'letter_date' => '2026-06-15',
+                'recipient' => 'Recipient 1',
+                'subject' => 'Subject 1',
+            ])->assertSessionHas('success');
+
+        $letter1 = Letter::where('recipient', 'Recipient 1')->firstOrFail();
+
+        $scanPath = 'letters/outgoing/scan-dummy.pdf';
+        Storage::disk('public')->put($scanPath, 'dummy scan');
+        $letter1->update(['file_path' => $scanPath]);
+
+        // Surat kedua kini boleh terbit karena surat pertama sudah punya scan.
+        $response = $this->actingAs($this->admin)
+            ->post(route('admin.letters.out.store'), [
+                'letter_format_id' => $this->letterFormat->id,
+                'letter_date' => '2026-06-16',
+                'recipient' => 'Recipient 2',
+                'subject' => 'Subject 2',
+            ]);
+
+        $response->assertRedirect(route('admin.letters.out.index'));
+        $response->assertSessionHas('success');
+        $response->assertSessionHasNoErrors();
+
+        $letter2 = Letter::where('recipient', 'Recipient 2')->firstOrFail();
+        $this->assertSame(2, $letter2->sequence_number);
+        $this->assertNotSame($letter1->letter_number, $letter2->letter_number);
+        $this->assertSame('/002/UND/2026', $letter2->letter_number);
+
+        // Counter bertambah menjadi 2 (nomor benar-benar terbit, bukan dipakai ulang).
+        $counter = LetterCounter::where('letter_format_id', $this->letterFormat->id)->firstOrFail();
+        $this->assertSame(2, (int) $counter->current_value);
     }
 
     public function test_admin_can_show_outgoing_letter(): void

@@ -379,6 +379,7 @@ Modul surat menempati **30 route** di [`routes/modules/letters.php`](routes/modu
 | 4 | **Setting & reset nomor surat** | [`LetterNumberSettingController`](app/Http/Controllers/LetterNumberSettingController.php) (`index/resetForm/reset`) + [`settings/index.blade.php`](resources/views/admin/letters/settings/index.blade.php) & [`settings/reset.blade.php`](resources/views/admin/letters/settings/reset.blade.php). Route: `settings`, `settings/reset` (GET), `settings/reset` (POST, `throttle:10,1`). Dilindungi `permission:surat.settings` (superadmin saja). Mode reset: `year` (butuh `year`), `month` (butuh `year` + `month` 1..12), `all` (semua counter lintas tahun & bulan; R10), `manual` (alias lama `all`, dipertahankan demi kompatibilitas). **Konfirmasi wajib mengetik literal `RESET`** |
 | 5 | **CRUD surat masuk** | [`LetterInController::edit/update/destroy`](app/Http/Controllers/LetterInController.php) + [`in/edit.blade.php`](resources/views/admin/letters/in/edit.blade.php). Guard `if ($letter->type !== 'incoming') abort(404)`. `update()` **tidak pernah** menulis `letter_number`/`reference_number`/`file_path`. Hard delete + hapus file + hapus activity logs. Tombol Edit/Hapus dengan `@can` di `in/index.blade.php` & `in/show.blade.php` |
 | 6 | **`LetterNumberingService`** | [`app/Services/Letter/LetterNumberingService.php`](app/Services/Letter/LetterNumberingService.php) — lihat aturan keselamatan di bawah |
+| 7 | **Guard wajib-scan (ATURAN BISNIS, bukan bug)** | [`LetterOutController::store()`](app/Http/Controllers/LetterOutController.php:118) — `if ($lastLetter && !$lastLetter->file_path) return back()->withErrors(['error' => ...])` (baris 118–120). Nomor surat baru **tidak terbit** sebelum scan surat sebelumnya diunggah, agar nomor tidak menumpuk tanpa arsip. Dikunci oleh test `outgoing letter number is blocked until previous letter scan is uploaded` & `outgoing letter number is issued after previous letter scan is uploaded` di [`tests/Feature/LetterControllerTest.php`](tests/Feature/LetterControllerTest.php) |
 
 ### Aturan keselamatan `LetterNumberingService`
 
@@ -881,7 +882,7 @@ php artisan serve
 20. **JANGAN memakai narasi "4-tier"** untuk `theme_image()` — hanya ada 3 tier; tier `cache('site_setting_*')` sudah dihapus
 21. **JANGAN menambah sumber default tema baru** — satu-satunya sumber adalah `config('app.default_theme')` ([`config/app.php`](config/app.php)); registry [`config/themes.php`](config/themes.php) tidak punya key `default`
 22. **3 bug terakhir SUDAH DIPERBAIKI (2026-12-05)** — [`CheckPermission`](app/Http/Middleware/CheckPermission.php:30) kini mendukung permission pipe-delimited (semantik OR), [`resources/views/pages/show.blade.php`](resources/views/pages/show.blade.php) kini ADA, dan assertion `tests/Feature/SarprasTest.php::input_is_sanitized` sudah memakai `<script>`/`<iframe>`. **Jangan regresikan ketiganya** — jangan kembalikan `CheckPermission` ke `hasPermissionTo()` tunggal, jangan hapus view `pages/show.blade.php` tanpa alasan, dan jangan ubah assertion kembali ke tag `<b>`
-23. **Baseline test suite adalah 1 failed / 446 passed / 1 skipped (1621 assertions)** (diukur ulang 2026-12-05 setelah R9–R12; baseline sebelumnya 1 failed / 436 passed / 1 skipped / 1594 assertions) — satu-satunya kegagalan tersisa adalah **keputusan produk** (`LetterControllerTest::outgoing letter sequence number increments`), bukan bug dan bukan regresi. Setiap klaim perbaikan harus menyebut baseline baru yang terukur
+23. **Baseline test suite adalah 0 failed / 448 passed / 1 skipped (1637 assertions)** (diukur ulang 2026-12-06 setelah test aturan wajib-upload scan surat; baseline sebelumnya 1 failed / 446 passed / 1 skipped / 1621 assertions). Suite kini **100% hijau** — test `outgoing letter sequence number increments` yang lama sudah diganti dua test yang mengunci aturan bisnis wajib-scan. Setiap klaim perbaikan harus menyebut baseline baru yang terukur
 24. **JANGAN PERNAH** membuat [`LetterNumberingService::resetCounter()`](app/Services/Letter/LetterNumberingService.php) menyentuh (UPDATE/DELETE) tabel `letters` — reset **hanya** menggeser `letter_counters.current_value = 0`. Nomor yang sudah terbit harus tetap utuh di riwayat
 25. **JANGAN mengubah urutan route** statis vs wildcard di [`routes/modules/letters.php`](routes/modules/letters.php): `out/{letter}/file`, `out/{letter}/edit` & `out/{letter}/edit-number` harus **sebelum** `GET out/{letter}`; idem `in/{letter}/file` & `in/{letter}/edit` sebelum `GET in/{letter}`
 26. **`Letter::$fillable` sengaja TIDAK diperluas** — kolom `is_number_manual` & `original_letter_number` ditulis lewat `forceFill()->save()` di [`LetterOutController::updateNumber()`](app/Http/Controllers/LetterOutController.php). Jangan menambahkannya ke `$fillable` tanpa keputusan eksplisit
@@ -894,6 +895,7 @@ php artisan serve
 33. **JANGAN mengubah kolom `month` di `letter_counters` menjadi `0` untuk menutup `NULL`** — unique index efektif (R9) memakai kolom **VIRTUAL** `scope_key`/`month_key`, sehingga semantik `month = NULL` tetap sah. [`LetterSeeder`](database/seeders/LetterSeeder.php) (`'month' => $format->period_mode == 'month' ? $month : null`) dan `LetterNumberingService::lastIssuedLetter()` (memeriksa `$counter->month !== null`) **tidak boleh** diubah hanya untuk "merapikan" NULL — ubah keduanya hanya dengan keputusan eksplisit
 34. **Migration unique index `letters_letter_number_unique` (R11) bersifat fail-safe** — bila duplikat ada, migration mencetak `warn()` + `return`, **TIDAK** throw. Jangan mengubahnya menjadi throw: itu akan memblokir deploy produksi. Urutan yang benar: `php artisan letters:duplicate-numbers` → perbaiki nomor lewat UI "Edit Nomor Surat" → `php artisan migrate`
 35. **Route file surat WAJIB ber-guard permission** (`surat.out.view` / `surat.in.view`) **dan dideklarasikan sebelum wildcard `{letter}`** — jangan mengembalikan penggunaan `asset('storage/' . $letter->file_path)` di Blade mana pun. Akses berkas harus lewat `route('admin.letters.out.file', $letter->id)` / `route('admin.letters.in.file', $letter->id)` → `showFile()` → `Storage::disk('public')->response()` dengan verifikasi tipe surat + keberadaan file
+36. **Guard wajib-scan di [`LetterOutController::store()`](app/Http/Controllers/LetterOutController.php:118) adalah ATURAN BISNIS, bukan bug** — nomor surat baru diblokir sampai scan surat sebelumnya diunggah agar nomor tidak menumpuk. Jangan melepas guard ini; bila perilaku diubah, itu keputusan produk eksplisit dan harus disertai perubahan test
 
 ### ✅ Dead Code Sudah Dihapus (siklus 2026-12-05)
 
@@ -944,7 +946,7 @@ Infrastruktur test yang juga dilengkapi pada siklus yang sama:
 
 Per 2026-12-05 **tidak ada bug pre-existing yang terbuka**. Tiga bug terakhir — middleware [`CheckPermission`](app/Http/Middleware/CheckPermission.php:30) pipe-delimited, view `pages/show` yang hilang, dan assertion `SarprasTest::input_is_sanitized` — sudah diperbaiki dan masuk ke tabel 13 item di atas.
 
-Satu-satunya test yang masih gagal (`LetterControllerTest::outgoing letter sequence number increments`) adalah **keputusan produk yang sengaja**, bukan bug: sistem memblokir penerbitan nomor surat baru sampai scan surat sebelumnya diunggah sehingga `$letter2->sequence_number` bernilai `null`. Jangan "memperbaiki"-nya tanpa keputusan pemilik modul.
+Test lama `LetterControllerTest::outgoing letter sequence number increments` sudah **DITULIS ULANG** (2026-12-06). Aturan bisnisnya **tetap berlaku** dan sekarang **dikunci oleh test**: `outgoing letter number is blocked until previous letter scan is uploaded` (surat kedua tidak tercipta, `assertSessionHasErrors(['error'])`, counter tidak naik) + `outgoing letter number is issued after previous letter scan is uploaded` (surat kedua terbit dengan `sequence_number` 2 dan counter naik ke 2 setelah `file_path` surat pertama terisi).
 
 ### 🐛 Bug Gate Tema Sudah Diperbaiki (2026-12-05)
 
@@ -959,7 +961,7 @@ Bukti verifikasi: `php artisan route:list --path=admin/settings/themes` mencetak
 
 ### 🧪 Baseline Test Suite (pembanding masa depan)
 
-Full test suite terakhir (2026-12-05, setelah R9–R12 integritas penomoran surat): **1 failed / 446 passed / 1 skipped (1621 assertions)** — diukur dengan `php artisan test` (durasi 352,56 detik).
+Full test suite terakhir (2026-12-06, setelah test aturan wajib-upload scan surat): **0 failed / 448 passed / 1 skipped (1637 assertions)** — diukur dengan `php artisan test` (durasi 303,17 detik). **Suite 100% hijau** — tidak ada lagi kegagalan yang tersisa.
 
 Riwayat tahap:
 
@@ -970,12 +972,16 @@ Riwayat tahap:
 | Setelah perbaikan 3 bug terakhir | 1 failed / 416 passed / 1 skipped (1495 assertions) |
 | Setelah enhancement modul surat FASE 1–4 (+20 test) | **1 failed / 436 passed / 1 skipped (1594 assertions)** |
 | Setelah R9–R12 (integritas penomoran surat) | **1 failed / 446 passed / 1 skipped (1621 assertions)** |
+| Setelah test aturan wajib-upload scan surat (2026-12-06) | **0 failed / 448 passed / 1 skipped (1637 assertions)** |
 
-Satu-satunya kegagalan tersisa adalah `LetterControllerTest::outgoing letter sequence number increments` — **keputusan produk, bukan bug** (aturan bisnis: nomor surat baru diblokir sampai scan surat sebelumnya diunggah, sehingga `$letter2->sequence_number` bernilai `null`; pesan aktual: `ErrorException: Attempt to read property "sequence_number" on null` di `tests/Feature/LetterControllerTest.php:465`). Test **tidak diubah**. `1 skipped` adalah pre-existing dan tidak berubah.
+Kegagalan terakhir (`LetterControllerTest::outgoing letter sequence number increments`) **sudah beres** (2026-12-06) dengan cara **memperbaiki test**, bukan melonggarkan aturan bisnis. Test lama mengunci perilaku yang salah: ia membaca `$letter2->sequence_number` padahal sistem — sesuai aturan bisnis — sengaja memblokir penerbitan nomor baru sampai scan surat sebelumnya diunggah (`LetterOutController::store()` baris 118–120). Test itu dipecah menjadi dua:
 
-**Klasifikasi kegagalan (diukur 2026-12-05 setelah R9–R12):** 1 failed = `Tests\Feature\LetterControllerTest > outgoing letter sequence number increments` → **pre-existing + keputusan produk** (bukan regresi). Bukti: berkas `tests/Feature/LetterControllerTest.php` **tidak** termasuk berkas yang diubah pada commit `a56d4e4` (`git show --stat a56d4e4`), dan kegagalan yang sama sudah tercatat pada baseline 1 failed / 436 passed sebelum R9–R12. Kenaikan 436 → 446 passed (+10) dan 1594 → 1621 assertions (+27) berasal dari test baru R10 (`LetterNumberSettingTest`: +2 test lintas tahun) dan R12 (`LetterFileAccessTest`: +8 test akses berkas), sehingga **tidak ada regresi**.
+- `outgoing letter number is blocked until previous letter scan is uploaded` — surat kedua **tidak tercipta**, `assertSessionHasErrors(['error'])`, jumlah baris `letters` `type='outgoing'` tidak bertambah, dan `letter_counters.current_value` tetap 1 (nomor tidak "dibakar").
+- `outgoing letter number is issued after previous letter scan is uploaded` — setelah `file_path` surat pertama terisi (scan diunggah), surat kedua terbit dengan `sequence_number` 2, `letter_number` berbeda (`/002/UND/2026`), dan `letter_counters.current_value` naik ke 2.
 
-> ⚠️ Suite **belum** 100% hijau — namun kegagalan yang tersisa adalah keputusan bisnis, bukan regresi. Rincian per item ada di [`plans/project-onboarding-analysis.md`](plans/project-onboarding-analysis.md) bagian "Pembaruan: Siklus Perbaikan (Desember 2026)".
+**Perbandingan dengan baseline sebelumnya (1 failed / 446 passed / 1 skipped / 1621 assertions):** selisih menjadi **0 failed / 448 passed / 1 skipped / 1637 assertions**. Jumlah test bertambah 1 (446 → 447 test berjalan, 448 "passed" termasuk satu test yang sebelumnya gagal) karena satu test dipecah menjadi dua (+1 test), assertions bertambah +16 (1621 → 1637) dari assertion baru pada kedua test aturan bisnis. `1 skipped` adalah pre-existing dan tidak berubah.
+
+> ✅ Suite **100% hijau** — tidak ada kegagalan tersisa. Rincian per item ada di [`plans/project-onboarding-analysis.md`](plans/project-onboarding-analysis.md) bagian "Pembaruan: Siklus Perbaikan (Desember 2026)".
 
 #### Filter test yang dijalankan pada siklus perbaikan gate tema (2026-12-05) — SEMUA HIJAU
 
@@ -990,7 +996,7 @@ Satu-satunya kegagalan tersisa adalah `LetterControllerTest::outgoing letter seq
 | `--filter=LetterOutCrudTest` | 7 passed |
 | `--filter=LetterInCrudTest` | 6 passed |
 
-> Full suite **tidak** dijalankan pada siklus gate tema ini (hanya filter di atas) — jangan mengklaim full suite hijau dari siklus tersebut. Setelah R9–R12, full suite **diukur ulang**: **1 failed / 446 passed / 1 skipped (1621 assertions)** (lihat bagian atas).
+> Full suite **tidak** dijalankan pada siklus gate tema ini (hanya filter di atas) — jangan mengklaim full suite hijau dari siklus tersebut. Setelah test aturan wajib-upload scan surat (2026-12-06), full suite **diukur ulang**: **0 failed / 448 passed / 1 skipped (1637 assertions)** (lihat bagian atas).
 
 ### ⚠️ Risiko Deploy: Classmap Composer Stale
 
